@@ -65,6 +65,12 @@ def test_overloaded_model_is_asked_last_afterwards(monkeypatch):
     assert calls[5:] == ["b", "a"]
 
 
+def test_server_side_timeout_is_not_repeated(monkeypatch):
+    ai, calls = client(monkeypatch, api_error(504), '{"value": 1}')
+    ai.generate("p", Out)
+    assert calls == ["a", "b"]
+
+
 def test_rejected_key_stops_at_once(monkeypatch):
     ai, calls = client(monkeypatch, api_error(403))
     with pytest.raises(AIError):

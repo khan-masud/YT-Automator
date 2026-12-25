@@ -73,7 +73,8 @@ class AIClient:
                     last_error = exc
                     reason = type(exc).__name__
                 logger.warning("Model %s attempt %d/%d failed: %s", model, attempt, self.attempts, reason)
-                if attempt == self.attempts or isinstance(last_error, httpx2.TimeoutException):
+                hung = reason == "HTTP 504" or isinstance(last_error, httpx2.TimeoutException)
+                if attempt == self.attempts or hung:
                     self._busy_until[model] = time.monotonic() + _COOLDOWN_SECONDS
                     break  # a model that hangs once usually hangs again
                 # Free limits are counted per minute, so a 429 needs a longer pause.
