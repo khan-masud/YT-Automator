@@ -133,7 +133,7 @@ jobs:
 
       - name: Attach report, log and dry-run videos
         if: always() && steps.pipeline.outcome != 'skipped'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: run-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 7
