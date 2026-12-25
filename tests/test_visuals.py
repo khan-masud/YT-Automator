@@ -10,7 +10,7 @@ from yt_automator.config import FORMATS
 from yt_automator.errors import AIError, QualityError
 from yt_automator.images import DAILY_NEURONS, SIZES, ImageClient, neurons
 from yt_automator.models import Clip, Shot
-from yt_automator.storyboard import Illustrator, add_motion, plan_shots
+from yt_automator.storyboard import Illustrator, Scene, add_motion, overused_subjects, plan_shots
 from yt_automator.visuals import VisualFetcher, build_queries, choose_video_file
 
 SHOTS = [Shot(i * 2, i * 2 + 2, t) for i, t in enumerate(["Octopus hearts pump", "Blue copper blood", "Deep ocean"])]
@@ -124,9 +124,14 @@ def test_storyboard_with_one_repeated_subject_is_redone(settings, tmp_path):
     art = Art()
     art.ai = FakeAI(Storyboard=[board("golden helix {}"), board("thing{}")])
     shots = [Shot(i, i + 1, "t") for i in range(6)]
-    Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0)
+    Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0, "Why hands matter")
     assert "again and again: " in art.ai.prompts[1][1] and "helix" in art.ai.prompts[1][1]
     assert "thing0" in art.prompts[0]
+
+
+def test_the_topic_itself_may_be_shown_often():
+    scenes = [Scene(subject="open hand", picture="p")] * 6
+    assert overused_subjects(scenes, "Why hands matter") == ["open"]
 
 
 def test_first_transition_needs_three_picture_changes():
@@ -158,7 +163,7 @@ class Art:
 def test_pictures_respect_the_budget(settings, tmp_path):
     shots = [Shot(i, i + 1, f"t{i}") for i in range(25)]
     art = Art(fail=(3,))
-    clips = Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0)
+    clips = Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0, "Why hands matter")
     assert len(art.prompts) == settings.ai_images_short
     assert len(clips) == 25 and len({c.path for c in clips}) == settings.ai_images_short - 1
     assert clips[0].path != clips[1].path  # the hook changes picture at once
@@ -167,7 +172,7 @@ def test_pictures_respect_the_budget(settings, tmp_path):
 def test_refused_pictures_cost_one_request(settings, tmp_path):
     art = Art(fail=range(60))
     with pytest.raises(AIError):
-        Illustrator(settings, art.ai, art).illustrate(SHOTS, FORMATS["short"], tmp_path, 0)
+        Illustrator(settings, art.ai, art).illustrate(SHOTS, FORMATS["short"], tmp_path, 0, "Why hands matter")
     assert len(art.prompts) == 1
 
 

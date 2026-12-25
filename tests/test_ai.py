@@ -117,6 +117,7 @@ def test_script_is_rewritten_after_failed_checks(settings):
     prompts = [p for name, p in ai.prompts if name == "ScriptOut"]
     assert "version of it: Strong" in prompts[0] and "Honey facts" in prompts[0]
     assert "has 10 words" in prompts[1] and "Factual problem: 'c'" in prompts[2]
+    assert all("TITLE: " in p for name, p in ai.prompts if name == "Review")
     assert result.source_urls == ["https://en.wikipedia.org/wiki/Honey"]
 
 

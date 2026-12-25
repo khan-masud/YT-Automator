@@ -134,6 +134,7 @@ Then rate each strictly from 1 to 10 for curiosity, clarity, and honesty (does t
 Write a YouTube narration in {self.settings.language} about: {topic}
 Channel niche: {self.settings.niche}
 Open with this line, or a sharper version of it: {hook}
+If that line or the topic turns out to be false, replace it: say what is really true, and give the video a true title.
 
 - length: {spec.min_words + 10} to {spec.max_words - 15} words in total
 - structure: {structure}
@@ -171,14 +172,17 @@ Open with this line, or a sharper version of it: {hook}
         if problems or not self.settings.fact_check:
             return problems, []
         review = self.ai.generate(f"""\
-You are a strict fact checker and the editor of a successful YouTube channel. Review this narration.
-- issues: only claims that are false, misleading, contradicted by the reference material, or stated as certain
-  although experts dispute them. Ignore simplification that does not mislead. Empty if there are none
+You are a strict fact checker and the editor of a successful YouTube channel. Review this video.
+- issues: only claims in the title, thumbnail text or narration that are false, misleading, contradicted by the
+  reference material, or stated as certain although experts dispute them.
+  Ignore simplification that does not mislead. Empty if there are none
 - hook_score: would a scrolling stranger stop at the first sentence? (1-10)
 - pacing_score: does every sentence add something new, without filler or repetition? (1-10)
 - clarity_score: can a 12-year-old follow it by ear, at first hearing? Jargon or long sentences: 6 at most (1-10)
 - improvements: at most 4 concrete edits that would raise the lowest score; quote the sentence to change
 
+TITLE: {script.title}
+THUMBNAIL TEXT: {script.thumbnail_text}
 NARRATION:
 {script.text}
 {_material(facts)}""", Review, temperature=0, writer=True)

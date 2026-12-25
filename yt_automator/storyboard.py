@@ -39,10 +39,14 @@ class Storyboard(BaseModel):
     scenes: list[Scene]
 
 
-def overused_subjects(scenes: list[Scene]) -> list[str]:
-    """Things that are the subject of more than a third of the pictures, which makes a video look repetitive."""
+def overused_subjects(scenes: list[Scene], topic: str) -> list[str]:
+    """Things that are the subject of more than a third of the pictures, which makes a video look repetitive.
+
+    The topic itself is allowed: a video about hands may show hands.
+    """
     counts = Counter(word for scene in scenes for word in keywords(scene.subject))
-    return [word for word, n in counts.items() if n > max(2, len(scenes) / 3)]
+    own = keywords(topic)
+    return [word for word, n in counts.items() if word not in own and n > max(2, len(scenes) / 3)]
 
 
 def plan_shots(words: list[Word], duration: float, target: float) -> list[Shot]:
@@ -91,7 +95,7 @@ class Illustrator:
     def __init__(self, settings: Settings, ai: AIClient, images: ImageClient):
         self.settings, self.ai, self.images = settings, ai, images
 
-    def illustrate(self, shots: list[Shot], spec: FormatSpec, folder: Path, seed: int) -> list[Clip]:
+    def illustrate(self, shots: list[Shot], spec: FormatSpec, folder: Path, seed: int, topic: str) -> list[Clip]:
         """Returns one clip per shot. Neighbouring shots may share a picture with another camera move."""
         folder.mkdir(parents=True, exist_ok=True)
         count = min(self.settings.image_budget(spec.name), len(shots))
@@ -102,7 +106,7 @@ class Illustrator:
         texts = [" ".join(s.text for s, o in zip(shots, owner, strict=True) if o == n) for n in range(count)]
         styles = self.settings.visual_styles or DEFAULT_STYLES
         style = styles[seed % len(styles)]
-        board = self._storyboard(texts, style)
+        board = self._storyboard(texts, style, topic)
         logger.info("Drawing %d pictures in style: %s", count, style)
 
         def draw(n: int) -> str | None:
@@ -131,10 +135,10 @@ class Illustrator:
             pictures[n] = pictures[n] or pictures[n - 1]
         return [Clip(str(pictures[o]), "image") for o in owner]
 
-    def _storyboard(self, texts: list[str], style: str) -> Storyboard:
+    def _storyboard(self, texts: list[str], style: str, topic: str) -> Storyboard:
         numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(texts))
         prompt = f"""\
-You are the art director of an illustrated explainer video. Art style: {style}.
+You are the art director of an illustrated explainer video titled "{topic}". Art style: {style}.
 For each of the {len(texts)} numbered narration parts, give:
 - subject: the one thing the viewer sees first, in 2 to 5 words
 - picture: a description of the picture in English in 25 to 45 words
@@ -143,7 +147,8 @@ Rules:
 - viewers must recognise the topic with the sound off: show the literal thing, action, person or place that the part
   names. Everyday things look like themselves
 - picture 1 shows the topic of the whole video itself, very large, in a strange situation or visible contradiction
-- every picture has a different subject and setting. The same object, symbol or metaphor may appear in at most two
+- every picture has a different setting and shows a different moment or detail
+- apart from the topic itself, the same object, symbol or metaphor may appear in at most two
   pictures. Do not fall back on DNA strands, glowing brains, globes, gears or clocks
 - show people often: faces with a clear emotion, hands doing something, a body reacting
 - vary the shot size: extreme close-up, wide, top-down, cutaway view, over-the-shoulder
@@ -161,7 +166,7 @@ NARRATION PARTS:
                 logger.warning("The storyboard has %d of %d scenes; asking again", len(board.scenes), len(texts))
                 continue
             complete = board
-            overused = overused_subjects(board.scenes)
+            overused = overused_subjects(board.scenes, topic)
             if not overused:
                 return board
             logger.warning("The storyboard repeats: %s", ", ".join(overused))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -119,7 +120,9 @@ class Pipeline:
         captions.write_captions(words, caption_file, spec.size, self.settings.caption_font,
                                 self.settings.caption_words)
         shots = storyboard.plan_shots(words, duration, spec.shot_seconds)
-        clips, assets = self._pictures(shots, spec, folder / "clips", len(history), result)
+        # Dry runs are not recorded, so they pick any style instead of the next one.
+        style = len(history) if self.youtube else random.randrange(1000)  # noqa: S311
+        clips, assets = self._pictures(shots, spec, folder / "clips", style, script.title, result)
         storyboard.add_motion(clips)
 
         final = folder / f"{run_id}.mp4"
@@ -166,12 +169,12 @@ class Pipeline:
         logger.info("Topic: %s [%s]", topic.title, topic.category or "manual")
         return topic, self.scripts.write(topic.title, video_format, titles, self.researcher.research(topic.title))
 
-    def _pictures(self, shots: list[Shot], spec, folder: Path, seed: int,
+    def _pictures(self, shots: list[Shot], spec, folder: Path, seed: int, topic: str,
                   result: JobResult) -> tuple[list[Clip], list[str]]:
         if self.settings.draws_pictures:
             try:
                 return storyboard.Illustrator(self.settings, self.ai, self.images).illustrate(
-                    shots, spec, folder, seed), []
+                    shots, spec, folder, seed, topic), []
             except AIError as exc:
                 result.warnings.append(f"AI visuals failed, free footage was used: {exc}")
                 logger.warning(result.warnings[-1])
