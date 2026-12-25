@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "yt-automator"
 version = "2.0.0"
-description = "Automated generation, rendering and publishing of educational YouTube videos."
+description = "Free AI YouTube automation: researches, writes, narrates, renders and uploads faceless Shorts and long videos."
+keywords = ["youtube-automation", "youtube-shorts", "faceless-video", "ai-video-generator", "text-to-video", "gemini", "edge-tts", "ffmpeg"]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -24,6 +25,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=9,<10", "ruff>=0.17,<0.18"]
+
+[project.urls]
+Repository = "https://github.com/khan-masud/YT-Automator"
+Issues = "https://github.com/khan-masud/YT-Automator/issues"
+Changelog = "https://github.com/khan-masud/YT-Automator/blob/master/CHANGELOG.md"
 
 [project.scripts]
 yt-automator = "yt_automator.cli:main"

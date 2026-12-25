@@ -1,7 +1,39 @@
-# YT Automator
+# YT Automator: free AI YouTube automation for Shorts and long videos
 
-Produces, renders and publishes YouTube Shorts (9:16) and long videos (16:9) without manual work:
-topic, research, script, fact check, voice, pictures, captions, sound, upload.
+[![CI](https://github.com/khan-masud/YT-Automator/actions/workflows/ci.yml/badge.svg)](https://github.com/khan-masud/YT-Automator/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+
+**YT Automator is a free, open-source Python tool that runs a faceless YouTube channel.** It finds a topic, researches
+it on Wikipedia, writes and fact-checks a script, narrates it, draws the pictures, adds captions, renders the video and
+uploads it to YouTube. It makes vertical Shorts (9:16) and long videos (16:9), and runs every day on GitHub Actions, so
+no server or paid API is needed.
+
+![Five frames of a YouTube Short made by YT Automator, with AI-drawn scenes and highlighted captions](docs/example-short.jpg)
+
+*Frames from a 43-second Short that the tool made without manual editing.*
+
+**Contents:** [Features](#features) · [How it works](#how-it-works) · [Setup](#setup) · [Use](#use) ·
+[Free services](#free-by-design) · [GitHub Actions](#github-actions) · [FAQ](#faq) · [Development](#development)
+
+## Features
+
+- **Topics that do not repeat.** New topics are compared with everything already published, by subject and by
+  meaning. If nothing new is found, the video is skipped and you are told.
+- **Researched scripts.** Scripts are based on Wikipedia articles, open with the best of eight hooks, and are revised
+  after an editorial and factual review. Sources are linked in the description.
+- **AI pictures or free footage.** Scenes are drawn in one consistent art style, or taken from Pexels, Pixabay and
+  Wikimedia Commons.
+- **Edited to the narration.** The picture changes with each phrase, with camera moves, transitions with sound,
+  and captions that highlight the spoken word.
+- **Checked before upload.** Script length, facts, title, duration, resolution and audio. The fact check is done
+  by AI: it lowers the risk of mistakes but does not replace your own review.
+- **Publishing.** Resumable uploads, scheduled publishing time, thumbnails and chapters for long videos, playlists,
+  and an approval mode that uploads privately first.
+- **Messages.** Telegram, Discord and the GitHub run page show the result, including the reason for failures.
+- **More than one channel or language.** Each channel has its own profile, voices and niche.
+
+## How it works
 
 ```text
 queue / AI topic -> research -> script -> review -> voice -> shots -> pictures -> render -> quality gate -> YouTube
@@ -9,18 +41,14 @@ queue / AI topic -> research -> script -> review -> voice -> shots -> pictures -
       +---------------------- history, view counts (automation-state branch) <-----------------------+
 ```
 
-## What it does
-
-- **Never repeats itself.** New topics are compared with everything already published, by subject and by
-  meaning. If nothing new is found, the video is skipped and you are told.
-- **Edited to the narration.** The picture changes with each phrase, with camera moves, transitions with sound,
-  and captions that highlight the spoken word.
-- **Researched.** Scripts are based on Wikipedia articles, open with the best of eight hooks, and are revised after
-  an editorial and factual review. Sources are linked in the description.
-- **Two looks.** AI-drawn scenes in one consistent art style, or free footage and archive pictures.
-- **Checked before upload.** Script length, facts, title, duration, resolution and audio. The fact check is done
-  by AI: it lowers the risk of mistakes but does not replace your own review.
-- **Tells you.** Telegram, Discord and the GitHub run page show the result, including the reason for failures.
+| Step | Built with |
+|---|---|
+| Topic, script, fact check | Google Gemini API, Wikipedia |
+| Voice and word timing | Microsoft Edge-TTS, gTTS as fallback |
+| Pictures | FLUX.2 on Cloudflare Workers AI, Pexels, Pixabay, Wikimedia Commons |
+| Captions, motion, sound, rendering | FFmpeg and libass |
+| Upload, playlists, view counts | YouTube Data API v3 |
+| Daily schedule | GitHub Actions |
 
 ## Setup
 
@@ -115,6 +143,53 @@ The history is kept on the `automation-state` branch. Do not delete that branch:
 **A second channel:** copy `channels/example.toml`, and run the pipeline with `CHANNEL` set to its name and that
 channel's own `YOUTUBE_TOKEN`.
 
+## FAQ
+
+### Is YT Automator really free?
+
+Yes. It uses free plans and open data only, and has no paid option. Keep billing switched off in the Google project of
+your Gemini key, as described in [Free by design](#free-by-design). The free plans have daily limits, which are enough
+for the default of one Short and one long video a day; their providers can change them.
+
+### Can it run without my computer being on?
+
+Yes. The included GitHub Actions workflow produces and uploads the videos every day. In a test run, one Short and one
+long video took about 12 minutes together.
+
+### Do I need to show my face or record my voice?
+
+No. The narration is synthetic speech and the pictures are AI-drawn scenes or free footage.
+
+### Can I use my own topic or script?
+
+Yes. Add it with `python -m yt_automator add` or in `topics_queue.txt`. A script is spoken word for word.
+
+### Can I check a video before it goes public?
+
+Yes. Set `APPROVAL_MODE=true`. Videos are then uploaded privately, and `python -m yt_automator approve VIDEO_ID`
+publishes them. A dry run renders videos without uploading anything.
+
+### Does it work in languages other than English?
+
+Yes. Set `CONTENT_LANGUAGE` and a matching Edge-TTS voice in `TTS_VOICES`, for example `Bangla` and
+`bn-BD-NabanitaNeural`. Choose a `CAPTION_FONT` that contains the script of your language. English is tested most.
+
+### Why do my uploads stay private?
+
+YouTube restricts videos uploaded through API projects that have not passed its audit. See the note in the
+[YouTube API documentation](https://developers.google.com/youtube/v3/docs/videos/insert).
+
+### Can I monetise videos made with it?
+
+That is YouTube's decision, and automation does not guarantee it. Its
+[monetisation policies](https://support.google.com/youtube/answer/1311392) exclude mass-produced and repetitive content.
+Review the videos, add your own ideas and choose a clear niche.
+
+### When is another tool a better choice?
+
+YT Automator makes new explainer videos from a topic. It does not cut clips out of existing videos or streams, does not
+animate talking avatars, and has no graphical interface.
+
 ## Development
 
 ```bash
@@ -128,6 +203,9 @@ ruff check . && pytest
 uv pip compile pyproject.toml --python-version 3.11 --universal -o requirements.txt
 uv pip compile pyproject.toml --extra dev --python-version 3.11 --universal -c requirements.txt -o requirements-dev.txt
 ```
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[changelog](CHANGELOG.md).
 
 ## License
 
