@@ -38,7 +38,7 @@ charset-normalizer==3.5.3
     # via
     #   -c requirements.txt
     #   requests
-click==8.1.8
+click==8.5.1
     # via
     #   -c requirements.txt
     #   gtts
@@ -220,7 +220,7 @@ tabulate==0.10.0
     # via
     #   -c requirements.txt
     #   edge-tts
-tenacity==9.1.4
+tenacity==9.2.1
     # via
     #   -c requirements.txt
     #   google-genai
