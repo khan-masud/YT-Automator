@@ -48,9 +48,7 @@ jobs:
           cache: pip
 
       - name: Install FFmpeg and fonts
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-montserrat fonts-noto-core
+        run: scripts/install_media_tools.sh
 
       - name: Install Python dependencies
         run: pip install --quiet -r requirements.txt

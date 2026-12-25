@@ -27,9 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - name: Install FFmpeg and fonts
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-montserrat fonts-noto-core
+        run: scripts/install_media_tools.sh
       - run: pip install --quiet -r requirements-dev.txt pip-audit
       - run: ruff check .
       - run: shellcheck scripts/*.sh
