@@ -20,6 +20,7 @@ T = TypeVar("T", bound=BaseModel)
 _TRANSIENT_CODES = {408, 429, 500, 502, 503, 504}
 _AUTH_CODES = {401, 403}
 _TIMEOUT_MS = 120_000
+_COOLDOWN_SECONDS = 600
 
 
 class AIClient:
@@ -29,6 +30,7 @@ class AIClient:
         self.writer_models = writer_models
         self.attempts = attempts
         self.unavailable: dict[str, str] = {}  # model -> reason, reported in the run summary
+        self._busy_until: dict[str, float] = {}  # overloaded models are asked last until then
         self._client = client or genai.Client(
             api_key=api_key, http_options=types.HttpOptions(timeout=_TIMEOUT_MS))
 
@@ -42,7 +44,9 @@ class AIClient:
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         last_error: Exception | None = None
 
-        for model in dict.fromkeys((self.writer_models if writer else ()) + self.models):
+        wanted = dict.fromkeys((self.writer_models if writer else ()) + self.models)
+        now = time.monotonic()
+        for model in sorted(wanted, key=lambda m: self._busy_until.get(m, 0) > now):  # keeps the order otherwise
             if model in self.unavailable:
                 continue
             for attempt in range(1, self.attempts + 1):
@@ -69,10 +73,12 @@ class AIClient:
                     last_error = exc
                     reason = type(exc).__name__
                 logger.warning("Model %s attempt %d/%d failed: %s", model, attempt, self.attempts, reason)
-                if attempt < self.attempts:
-                    # Free limits are counted per minute, so a 429 needs a longer pause.
-                    pause = 20 * attempt if reason == "HTTP 429" else 2**attempt
-                    time.sleep(pause + random.uniform(0, 2))  # noqa: S311
+                if attempt == self.attempts or isinstance(last_error, httpx2.TimeoutException):
+                    self._busy_until[model] = time.monotonic() + _COOLDOWN_SECONDS
+                    break  # a model that hangs once usually hangs again
+                # Free limits are counted per minute, so a 429 needs a longer pause.
+                pause = 20 * attempt if reason == "HTTP 429" else 2**attempt
+                time.sleep(pause + random.uniform(0, 2))  # noqa: S311
         raise AIError(f"All Gemini models failed. Last error: {last_error}") from last_error
 
     def missing_models(self) -> list[str]:

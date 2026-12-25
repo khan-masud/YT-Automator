@@ -55,6 +55,16 @@ def test_transient_errors_cascade(monkeypatch):
     assert calls == ["a", "a", "a", "b"]
 
 
+def test_overloaded_model_is_asked_last_afterwards(monkeypatch):
+    ok = '{"value": 1}'
+    ai, calls = client(monkeypatch, *[api_error(503)] * 3, ok, ok, httpx2.ReadTimeout("x"), ok)
+    ai.generate("p", Out)
+    ai.generate("p", Out)
+    assert calls == ["a", "a", "a", "b", "b"]
+    ai.generate("p", Out)  # b hangs once, so a gets another chance
+    assert calls[5:] == ["b", "a"]
+
+
 def test_rejected_key_stops_at_once(monkeypatch):
     ai, calls = client(monkeypatch, api_error(403))
     with pytest.raises(AIError):
