@@ -14,7 +14,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
-_TABLES = ("video_history", "topics_queue", "used_assets")
+_TABLES = ("video_history", "topics_queue", "used_assets", "neuron_usage")
 
 
 class Database:
@@ -47,6 +47,7 @@ class Database:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
             conn.execute("""CREATE TABLE IF NOT EXISTS used_assets (
                 asset TEXT PRIMARY KEY, used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+            conn.execute("CREATE TABLE IF NOT EXISTS neuron_usage (day TEXT PRIMARY KEY, neurons INTEGER NOT NULL)")
             # Columns added after v1; databases created by v1 are upgraded in place.
             added = {
                 "video_history": {
@@ -112,6 +113,14 @@ class Database:
         with self._connect() as conn:
             rows = conn.execute("SELECT asset FROM used_assets ORDER BY used_at DESC LIMIT ?", (limit,))
             return {r["asset"] for r in rows}
+
+    def reserve_neurons(self, amount: int, limit: int) -> bool:
+        """Counts a picture against today's (UTC) free allowance. False if it does not fit any more."""
+        with self._connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO neuron_usage VALUES (date('now'), 0)")
+            cursor = conn.execute("UPDATE neuron_usage SET neurons = neurons + ?1 "
+                                  "WHERE day = date('now') AND neurons + ?1 <= ?2", (amount, limit))
+            return cursor.rowcount > 0
 
     # --- Manual queue ------------------------------------------------------------------------
 

@@ -1,3 +1,5 @@
+import base64
+from dataclasses import replace
 from itertools import pairwise
 from types import SimpleNamespace
 
@@ -6,6 +8,7 @@ from conftest import FakeAI, words_for
 
 from yt_automator.config import FORMATS
 from yt_automator.errors import AIError, QualityError
+from yt_automator.images import DAILY_NEURONS, SIZES, ImageClient, neurons
 from yt_automator.models import Clip, Shot
 from yt_automator.storyboard import Illustrator, add_motion, plan_shots
 from yt_automator.visuals import VisualFetcher, build_queries, choose_video_file
@@ -13,11 +16,15 @@ from yt_automator.visuals import VisualFetcher, build_queries, choose_video_file
 SHOTS = [Shot(i * 2, i * 2 + 2, t) for i, t in enumerate(["Octopus hearts pump", "Blue copper blood", "Deep ocean"])]
 
 
+def plan(*queries, source="stock"):
+    return {"shots": [{"source": source, "query": q} for q in queries]}
+
+
 def test_queries_are_complete_and_never_show_subscribe_buttons():
-    ai = FakeAI(Queries={"queries": ["octopus swimming", "youtube subscribe button"]})
+    ai = FakeAI(Queries=plan("octopus swimming", "youtube subscribe button"))
     queries = build_queries(ai, SHOTS)
-    assert len(queries) == 3 and queries[0] == "octopus swimming"
-    assert not any("subscribe" in q for q in queries) and all(queries)
+    assert len(queries) == 3 and queries[0].query == "octopus swimming"
+    assert not any("subscribe" in q.query for q in queries) and all(q.query for q in queries)
     assert len(build_queries(FakeAI(Queries=AIError("x")), SHOTS)) == 3
 
 
@@ -45,6 +52,14 @@ class Session:
                 for i, d in ((1, 1), (2, 30))]}
         elif "search" in url:
             response.json = lambda: {"photos": [{"id": 9, "photographer": "p", "src": {"original": "https://cdn/9"}}]}
+        elif "commons" in url:
+            def page(number, licence, size=2000):
+                return {"pageid": number, "index": number, "imageinfo": [{
+                    "url": "https://cdn/o", "thumburl": f"https://cdn/w{number}", "mime": "image/jpeg", "width": size,
+                    "height": size, "descriptionurl": f"https://c/{number}", "extmetadata": {
+                        "LicenseShortName": {"value": licence}, "Artist": {"value": "<a href='x'>Jo &amp; Al</a>"}}}]}
+            response.json = lambda: {"query": {"pages": [
+                page(4, "CC BY 4.0"), page(1, "CC BY-SA 4.0"), page(2, "Public domain", 300), page(3, "CC BY-NC 2.0")]}}
         elif any(b in url for b in self.broken):
             raise OSError("broken")
         return Response(response)
@@ -64,8 +79,8 @@ class Response:
         return False
 
 
-def fetch(settings, db, tmp_path, session):
-    ai = FakeAI(Queries={"queries": ["a", "b", "c"]})
+def fetch(settings, db, tmp_path, session, source="stock"):
+    ai = FakeAI(Queries=plan("a", "b", "c", source=source))
     return VisualFetcher(settings, db, ai, session).fetch(SHOTS, FORMATS["short"], tmp_path / "clips")
 
 
@@ -103,13 +118,19 @@ def test_first_transition_needs_three_picture_changes():
     assert clips[0].move != clips[1].move
 
 
-class ArtAI(FakeAI):
-    def __init__(self, fail=()):
-        super().__init__(Storyboard={"recurring_subject": "an octopus", "scenes": [f"scene{i}" for i in range(60)]})
-        self.fail, self.images = fail, []
+def test_archive_uses_only_free_licences_and_credits_the_author(settings, db, tmp_path):
+    clips, assets = fetch(settings, db, tmp_path, Session(), "archive")
+    assert assets[0] == "commons:4" and clips[0].fit
+    assert clips[0].credit == "Jo & Al (CC BY 4.0, https://c/4)"
 
-    def generate_image(self, prompt, model, aspect_ratio):
-        self.images.append(prompt)
+
+class Art:
+    def __init__(self, fail=()):
+        self.fail, self.prompts = fail, []
+        self.ai = FakeAI(Storyboard={"recurring_subject": "an octopus", "scenes": [f"scene{i}" for i in range(60)]})
+
+    def generate(self, prompt, aspect_ratio):
+        self.prompts.append(prompt)
         if any(prompt.startswith(f"scene{i}\n") for i in self.fail):
             raise AIError("no")
         return b"png"
@@ -117,15 +138,37 @@ class ArtAI(FakeAI):
 
 def test_pictures_respect_the_budget(settings, tmp_path):
     shots = [Shot(i, i + 1, f"t{i}") for i in range(25)]
-    ai = ArtAI(fail=(3,))
-    clips = Illustrator(settings, ai).illustrate(shots, FORMATS["short"], tmp_path, 0)
-    assert len(ai.images) == settings.ai_images_short == 10
-    assert len(clips) == 25 and len({c.path for c in clips}) == 9
+    art = Art(fail=(3,))
+    clips = Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0)
+    assert len(art.prompts) == settings.ai_images_short
+    assert len(clips) == 25 and len({c.path for c in clips}) == settings.ai_images_short - 1
     assert clips[0].path != clips[1].path  # the hook changes picture at once
 
 
-def test_no_image_access_costs_one_request(settings, tmp_path):
-    ai = ArtAI(fail=range(60))
+def test_refused_pictures_cost_one_request(settings, tmp_path):
+    art = Art(fail=range(60))
     with pytest.raises(AIError):
-        Illustrator(settings, ai).illustrate(SHOTS, FORMATS["short"], tmp_path, 0)
-    assert len(ai.images) == 1
+        Illustrator(settings, art.ai, art).illustrate(SHOTS, FORMATS["short"], tmp_path, 0)
+    assert len(art.prompts) == 1
+
+
+def test_default_budget_fits_the_free_allowance(settings):
+    used = settings.ai_images_short * neurons(SIZES["9:16"]) + settings.ai_images_long * neurons(SIZES["16:9"])
+    assert used <= DAILY_NEURONS < 10_000
+
+
+def test_picture_request_stops_at_the_free_allowance(settings, db):
+    sent = []
+
+    def post(url, headers, timeout, files):
+        sent.append((url, files))
+        return SimpleNamespace(ok=True, headers={}, json=lambda: {
+            "result": {"image": base64.b64encode(b"p" * 2000).decode()}})
+
+    client = ImageClient(replace(settings, cloudflare_account_id="a" * 32), db, SimpleNamespace(post=post))
+    assert client.generate("x", "9:16") == b"p" * 2000
+    assert sent[0][1]["width"] == (None, "768") and "/ai/run/@cf/" in sent[0][0]
+    assert db.reserve_neurons(DAILY_NEURONS - 2 * neurons(SIZES["9:16"]) + 1, DAILY_NEURONS)
+    with pytest.raises(AIError, match="allowance"):
+        client.generate("x", "9:16")
+    assert len(sent) == 1

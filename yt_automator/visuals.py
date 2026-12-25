@@ -1,17 +1,16 @@
-"""Finds and downloads stock footage from Pexels."""
+"""Finds free footage: Pexels, Pixabay, and freely licensed archive pictures from Wikimedia Commons."""
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import requests
 from pydantic import BaseModel
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 from yt_automator.ai_client import AIClient
 from yt_automator.config import FormatSpec, Settings
@@ -19,14 +18,24 @@ from yt_automator.database import Database
 from yt_automator.errors import AIError, QualityError
 from yt_automator.models import Clip, Shot
 from yt_automator.topics import keywords
+from yt_automator.web import make_session
 
 logger = logging.getLogger(__name__)
 MIN_FOUND_RATIO = 0.6
 _BANNED = re.compile(r"subscrib|youtube|notification|bell icon|like button|logo|watermark", re.IGNORECASE)
 
 
+_FREE_LICENCE = re.compile(r"public domain|pd.*|cc0.*|cc by \d\.\d( \w\w)?", re.IGNORECASE)
+_IMAGE_TYPES = ("image/jpeg", "image/png")
+
+
+class ShotQuery(BaseModel):
+    source: Literal["stock", "archive"]
+    query: str
+
+
 class Queries(BaseModel):
-    queries: list[str]
+    shots: list[ShotQuery]
 
 
 def fallback_query(text: str) -> str:
@@ -35,22 +44,29 @@ def fallback_query(text: str) -> str:
     return " ".join(ranked[:2]) or "nature landscape"
 
 
-def build_queries(ai: AIClient, shots: list[Shot]) -> list[str]:
+def build_queries(ai: AIClient, shots: list[Shot]) -> list[ShotQuery]:
     """Exactly one usable query per shot, whatever the model returns."""
     numbered = "\n".join(f"{i + 1}. {s.text}" for i, s in enumerate(shots))
     try:
         queries = ai.generate(
             f"The narration below has {len(shots)} numbered shots. For each shot, in order, give one "
-            "English stock-footage search query of 2 to 4 words describing something concrete that a camera can "
-            "film. Do not repeat a query. Never ask for buttons, logos, text, interfaces or subscribe "
-            f"animations.\n\n{numbered}", Queries, temperature=0.7).queries
+            "English search query of 2 to 4 words for something concrete that can be seen.\n"
+            "- source 'stock': generic filmed scenes, such as 'honey dripping spoon'. Prefer this.\n"
+            "- source 'archive': real pictures from Wikimedia Commons. Use it only when the shot names one specific "
+            "historical person, place, artwork, species, machine or space object, and query exactly that name.\n"
+            "Show what the shot says, not its mood. Do not repeat a query.\n"
+            "Never ask for buttons, logos, text, interfaces or subscribe "
+            f"animations.\n\n{numbered}", Queries, temperature=0.7).shots
     except AIError as exc:
         logger.warning("Using keyword queries because the AI failed: %s", exc)
         queries = []
     result = []
     for i, shot in enumerate(shots):
-        query = " ".join(queries[i].split()) if i < len(queries) else ""
-        result.append(query if query and not _BANNED.search(query) else fallback_query(shot.text))
+        planned = queries[i] if i < len(queries) else None
+        if planned and planned.query.strip() and not _BANNED.search(planned.query):
+            result.append(ShotQuery(source=planned.source, query=" ".join(planned.query.split())))
+        else:
+            result.append(ShotQuery(source="stock", query=fallback_query(shot.text)))
     return result
 
 
@@ -69,23 +85,19 @@ class VisualFetcher:
     def __init__(self, settings: Settings, db: Database, ai: AIClient, session: requests.Session | None = None):
         self.db, self.ai = db, ai
         self.api_headers = {"Authorization": settings.pexels_api_key}
-        if session is None:
-            session = requests.Session()
-            retry = Retry(total=4, backoff_factor=1.5, status_forcelist=(429, 500, 502, 503, 504),
-                          allowed_methods=("GET",), respect_retry_after_header=True)
-            session.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=8))
-        self.session = session
+        self.pixabay_key = settings.pixabay_api_key
+        self.session = session or make_session(settings.wikimedia_contact)
 
     def fetch(self, shots: list[Shot], spec: FormatSpec, folder: Path) -> tuple[list[Clip], list[str]]:
         """Returns one clip per shot and the asset ids to remember."""
         folder.mkdir(parents=True, exist_ok=True)
         count = len(shots)
         queries = build_queries(self.ai, shots)
-        logger.info("Footage queries: %s", queries)
+        logger.info("Footage queries: %s", [f"{q.source}: {q.query}" for q in queries])
         used = self.db.recent_assets()
         picks = []
         for query in queries:  # sequential, so that two scenes cannot pick the same asset
-            pick = self._search("video", query, spec, used) or self._search("photo", query, spec, used)
+            pick = self._find(query, spec, used)
             if pick:
                 used.add(pick["asset"])
             picks.append(pick)
@@ -101,7 +113,60 @@ class VisualFetcher:
         assets = [p["asset"] for p, c in zip(picks, clips, strict=True) if p and c]
         return filled, assets
 
-    def _search(self, kind: str, query: str, spec: FormatSpec, used: set[str]) -> dict[str, str] | None:
+    def _find(self, query: ShotQuery, spec: FormatSpec, used: set[str]) -> dict[str, Any] | None:
+        """The first source with an unused result."""
+        text = query.query
+        return ((query.source == "archive" and self._search_commons(text, used))
+                or self._search("video", text, spec, used)
+                or (self.pixabay_key and self._search_pixabay(text, spec, used))
+                or self._search("photo", text, spec, used) or None)
+
+    def _search_pixabay(self, query: str, spec: FormatSpec, used: set[str]) -> dict[str, Any] | None:
+        try:
+            response = self.session.get("https://pixabay.com/api/videos/", timeout=20, params={
+                "key": self.pixabay_key, "q": query, "per_page": 20, "safesearch": "true"})
+            response.raise_for_status()
+            hits = response.json().get("hits", [])
+        except (requests.RequestException, ValueError) as exc:
+            # The key is part of the URL, so only the type of the error is logged.
+            logger.warning("Pixabay search failed for '%s': %s", query, type(exc).__name__)
+            return None
+        for hit in hits:
+            asset = f"pixabay:video:{hit['id']}"
+            files = [{**f, "link": f.get("url")} for f in hit["videos"].values()]
+            file = choose_video_file(files, spec.size)
+            # Pixabay cannot filter videos by orientation; a landscape clip would lose most of its width in a Short.
+            if asset not in used and file and (file["height"] > file["width"]) == (spec.orientation == "portrait"):
+                return {"asset": asset, "url": file["link"], "kind": "video", "credit": f"{hit['user']} (Pixabay)"}
+        return None
+
+    def _search_commons(self, query: str, used: set[str]) -> dict[str, Any] | None:
+        """A public-domain, CC0 or CC BY picture. Share-alike and other licences are skipped."""
+        try:
+            response = self.session.get("https://commons.wikimedia.org/w/api.php", timeout=20, params={
+                "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrnamespace": 6,
+                "gsrsearch": f"filetype:bitmap {query}", "gsrlimit": 20, "prop": "imageinfo",
+                "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1920,
+                "iiextmetadatafilter": "LicenseShortName|Artist"})
+            response.raise_for_status()
+            pages = response.json().get("query", {}).get("pages", [])
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("Wikimedia search failed for '%s': %s", query, type(exc).__name__)
+            return None
+        for page in sorted(pages, key=lambda p: p.get("index", 0)):
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = info.get("extmetadata", {})
+            licence = meta.get("LicenseShortName", {}).get("value", "")
+            asset = f"commons:{page['pageid']}"
+            if (asset in used or not _FREE_LICENCE.fullmatch(licence) or info.get("mime") not in _IMAGE_TYPES
+                    or min(info.get("width", 0), info.get("height", 0)) < 700):
+                continue
+            artist = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", meta.get("Artist", {}).get("value", ""))).split())
+            return {"asset": asset, "url": info.get("thumburl") or info["url"], "kind": "image", "fit": True,
+                    "credit": f"{artist[:60] or 'Unknown author'} ({licence}, {info['descriptionurl']})"}
+        return None
+
+    def _search(self, kind: str, query: str, spec: FormatSpec, used: set[str]) -> dict[str, Any] | None:
         url = f"https://api.pexels.com/{'videos' if kind == 'video' else 'v1'}/search"
         params = {"query": query, "orientation": spec.orientation, "per_page": 20}
         try:
@@ -120,15 +185,16 @@ class VisualFetcher:
                 continue
             if kind == "photo":
                 link, credit = item["src"]["original"] + "?auto=compress&cs=tinysrgb&w=2160", item["photographer"]
-                return {"asset": asset, "url": link, "kind": "image", "credit": credit}
+                return {"asset": asset, "url": link, "kind": "image", "credit": f"{credit} (Pexels)"}
             file = choose_video_file(item["video_files"], spec.size)
             if file:
                 options.append((item.get("duration", 0) < spec.shot_seconds * 1.4, {
-                    "asset": asset, "url": file["link"], "kind": "video", "credit": item["user"]["name"]}))
+                    "asset": asset, "url": file["link"], "kind": "video",
+                    "credit": f"{item['user']['name']} (Pexels)"}))
         # Results come by relevance; min() is stable, so only too-short clips move back.
         return min(options, key=lambda o: o[0])[1] if options else None
 
-    def _download(self, pick: dict[str, str] | None, stem: Path) -> Clip | None:
+    def _download(self, pick: dict[str, Any] | None, stem: Path) -> Clip | None:
         if not pick:
             return None
         path = stem.with_suffix(".mp4" if pick["kind"] == "video" else ".jpg")
@@ -145,4 +211,4 @@ class VisualFetcher:
             logger.warning("Download failed for %s: %s", pick["asset"], type(exc).__name__)
             path.unlink(missing_ok=True)
             return None
-        return Clip(str(path), pick["kind"], pick["credit"])
+        return Clip(str(path), pick["kind"], pick["credit"], fit=pick.get("fit", False))

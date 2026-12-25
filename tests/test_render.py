@@ -29,7 +29,7 @@ def test_mixed_sources_render_to_exact_length(tmp_path, make_media):
         Clip(str(make_media("b.jpg", "color=red:s=640x360", "-frames:v", "1")), "image", move="pan_left"),
         Clip(str(make_media("c.mp4", "color=blue:s=300x500:r=60:d=2", "-pix_fmt", "yuv444p")), "video",
              transition="smoothleft"),
-        Clip(str(make_media("d.png", "color=green:s=200x200", "-frames:v", "1")), "image", move="tilt_up",
+        Clip(str(make_media("d.png", "color=green:s=200x200", "-frames:v", "1")), "image", fit=True,
              transition="zoomin"),
     ]
     voice = make_media("v.mp3", "sine=frequency=300:duration=4.37")

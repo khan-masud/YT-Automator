@@ -50,26 +50,36 @@ def _camera(move: str, frames: int) -> str:
     return f"z='{zoom}':x='{x}':y='{y}'"
 
 
-def _filter(clip: Clip, size: tuple[int, int], frames: int) -> str:
+def _filter(clip: Clip, size: tuple[int, int], frames: int, tag: str) -> str:
     """Fills the frame by cropping, never by stretching."""
     w, h = size
+    camera = _camera("push_in" if clip.fit else clip.move, frames)
+    if clip.fit:
+        w2, h2 = w * 2, h * 2
+        # The blur is made small and scaled up, which is fast and looks the same.
+        return (f"split[back{tag}][front{tag}];[back{tag}]scale={w // 4}:{h // 4}:force_original_aspect_ratio=increase:"
+                f"out_range=tv,crop={w // 4}:{h // 4},gblur=sigma=12,eq=brightness=-0.15,scale={w2}:{h2}[soft{tag}];"
+                f"[front{tag}]scale={w2}:{h2}:force_original_aspect_ratio=decrease:out_range=tv[sharp{tag}];"
+                f"[soft{tag}][sharp{tag}]overlay=(W-w)/2:(H-h)*0.38,"
+                f"zoompan={camera}:d={frames + FPS}:s={w}x{h}:fps={FPS},"
+                f"setsar=1,format=yuv420p,settb=1/{FPS}")
     tail = f"setsar=1,fps={FPS},format=yuv420p,settb=1/{FPS}"
     if clip.kind == "video":
         return (f"scale={w}:{h}:force_original_aspect_ratio=increase:out_range=tv,crop={w}:{h},{tail}")
     # Zooming a double-size picture hides the rounding jitter of zoompan.
     return (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase:out_range=tv,crop={w * 2}:{h * 2},"
-            f"zoompan={_camera(clip.move, frames)}:d={frames + FPS}:s={w}x{h}:fps={FPS},{tail}")
+            f"zoompan={camera}:d={frames + FPS}:s={w}x{h}:fps={FPS},{tail}")
 
 
 def _render_scene(clip: Clip, previous: Clip | None, previous_frames: int, frames: int, start_frame: int,
                   size: tuple[int, int], captions: Path, fade_frames: int, out: Path) -> None:
     fade = min(fade_frames, frames // 2) if previous and clip.transition else 0
     inputs = _input(clip)
-    graph = f"[0:v]{_filter(clip, size, frames)},trim=end_frame={frames},setpts=PTS-STARTPTS[cur];"
+    graph = f"[0:v]{_filter(clip, size, frames, 'a')},trim=end_frame={frames},setpts=PTS-STARTPTS[cur];"
     if previous and fade:
         # The previous scene keeps moving while it fades out.
         inputs += _input(previous)
-        graph += (f"[1:v]{_filter(previous, size, previous_frames)},"
+        graph += (f"[1:v]{_filter(previous, size, previous_frames, 'b')},"
                   f"trim=start_frame={previous_frames}:end_frame={previous_frames + fade},setpts=PTS-STARTPTS[old];"
                   f"[old][cur]xfade=transition={clip.transition}:duration={fade / FPS:.6f}:offset=0[mix];")
     else:

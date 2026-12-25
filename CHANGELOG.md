@@ -16,8 +16,10 @@
 
 ### Added
 - New visual style: a picture change with every phrase, camera moves, transitions with sound, animated captions.
-- `VISUAL_MODE=ai`: one consistent illustrated style per video (paid).
-- Scripts built around a hook and an open question, with a fact check.
+- AI-drawn pictures in one consistent style per video, from the free Cloudflare allowance.
+- Archive pictures from Wikimedia Commons, footage from Pixabay, a more natural voice.
+- Scripts researched on Wikipedia, opened with the best of 8 hooks, then fact-checked and edited by a second pass.
+- Topic ideas from what people read on Wikipedia today.
 - Quality gate, resumable uploads, thumbnails, chapters, playlists, background music.
 - Approval mode, exact publishing time, Telegram and Discord messages, HTML report.
 - View counts guide new topics. Channel profiles, several voices, Bangla support.

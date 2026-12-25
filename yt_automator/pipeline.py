@@ -14,11 +14,14 @@ from yt_automator.ai_client import AIClient
 from yt_automator.config import FORMATS, Settings
 from yt_automator.database import Database
 from yt_automator.errors import AIError, NoUniqueTopicError, YouTubeAuthError
+from yt_automator.images import ImageClient
 from yt_automator.media import ensure_ffmpeg, media_duration
 from yt_automator.models import Clip, JobResult, Script, Shot, Topic, Word
+from yt_automator.research import Researcher
 from yt_automator.script_generator import ScriptGenerator
 from yt_automator.topics import DuplicateIndex, TopicSelector
 from yt_automator.visuals import VisualFetcher
+from yt_automator.web import make_session
 from yt_automator.youtube import YouTube, build_body
 
 logger = logging.getLogger(__name__)
@@ -46,18 +49,23 @@ def full_description(script: Script, words: list[Word], clips: list[Clip]) -> st
     parts = [script.description, chapters(script, words)]
     credits = sorted({c.credit for c in clips if c.credit})
     if credits:
-        parts.append("Footage: Pexels (https://www.pexels.com) - " + ", ".join(credits))
+        parts.append("Footage: " + "; ".join(credits))
+    if script.source_urls:
+        parts.append("Sources:\n" + "\n".join(script.source_urls))
     return "\n\n".join(p for p in parts if p)
 
 
 class Pipeline:
     def __init__(self, settings: Settings, db: Database, ai: AIClient, *, youtube: YouTube | None,
-                 visuals: VisualFetcher | None = None):
+                 visuals: VisualFetcher | None = None, researcher: Researcher | None = None,
+                 images: ImageClient | None = None):
         """Without ``youtube`` this is a dry run: videos are rendered but not uploaded or recorded."""
         self.settings, self.db, self.ai, self.youtube = settings, db, ai, youtube
         self.visuals = visuals or VisualFetcher(settings, db, ai)
+        self.images = images or ImageClient(settings, db)
+        self.researcher = researcher or Researcher(ai, make_session(settings.wikimedia_contact))
         self.scripts = ScriptGenerator(settings, ai)
-        self.topics = TopicSelector(settings, db, ai)
+        self.topics = TopicSelector(settings, db, ai, self.researcher.popular_subjects)
         self._tried: set[int] = set()
 
     def run(self, jobs: list[str]) -> list[JobResult]:
@@ -156,15 +164,16 @@ class Pipeline:
         else:
             topic = self.topics.select(video_format)
         logger.info("Topic: %s [%s]", topic.title, topic.category or "manual")
-        return topic, self.scripts.write(topic.title, video_format, titles)
+        return topic, self.scripts.write(topic.title, video_format, titles, self.researcher.research(topic.title))
 
     def _pictures(self, shots: list[Shot], spec, folder: Path, seed: int,
                   result: JobResult) -> tuple[list[Clip], list[str]]:
-        if self.settings.visual_mode == "ai":
+        if self.settings.draws_pictures:
             try:
-                return storyboard.Illustrator(self.settings, self.ai).illustrate(shots, spec, folder, seed), []
+                return storyboard.Illustrator(self.settings, self.ai, self.images).illustrate(
+                    shots, spec, folder, seed), []
             except AIError as exc:
-                result.warnings.append(f"AI visuals failed, stock footage was used: {exc}")
+                result.warnings.append(f"AI visuals failed, free footage was used: {exc}")
                 logger.warning(result.warnings[-1])
         return self.visuals.fetch(shots, spec, folder)
 

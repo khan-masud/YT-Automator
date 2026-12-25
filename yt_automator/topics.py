@@ -6,6 +6,7 @@ import logging
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -108,8 +109,8 @@ def pick_categories(categories: tuple[str, ...], history: list[dict], count: int
 
 
 class TopicSelector:
-    def __init__(self, settings: Settings, db: Database, ai: AIClient):
-        self.settings, self.db, self.ai = settings, db, ai
+    def __init__(self, settings: Settings, db: Database, ai: AIClient, popular: Callable[[], list[str]] = list):
+        self.settings, self.db, self.ai, self.popular = settings, db, ai, popular
 
     def select(self, video_format: str) -> Topic:
         """Returns a new topic. Raises NoUniqueTopicError instead of reusing an old one."""
@@ -121,10 +122,11 @@ class TopicSelector:
         overused = {o for o, n in openings.items() if n >= _MAX_SAME_OPENING}
         categories = pick_categories(self.settings.categories, history, 3 * MAX_ROUNDS)
         rejected: list[str] = []
+        popular = self.popular()
 
         for round_no in range(MAX_ROUNDS):
             wanted = categories[round_no * 3 : round_no * 3 + 3] or categories[:3]
-            prompt = self._prompt(video_format, wanted, history, overused, rejected)
+            prompt = self._prompt(video_format, wanted, history, overused, rejected, popular)
             ideas = self.ai.generate(prompt, TopicIdeas, temperature=1.2).topics
             fresh = []
             for idea in ideas:
@@ -152,7 +154,7 @@ class TopicSelector:
         return min(topics, key=lambda t: wanted.index(t.category) if t.category in wanted else len(wanted))
 
     def _prompt(self, video_format: str, categories: list[str], history: list[dict],
-                overused: set[str], rejected: list[str]) -> str:
+                overused: set[str], rejected: list[str], popular: list[str]) -> str:
         scope = ("one surprising fact that fits in under 60 seconds" if video_format == "short"
                  else "a broader subject that supports a 5-minute explanation with several distinct points")
         lines = [
@@ -172,6 +174,10 @@ class TopicSelector:
         if best:
             lines.append("Viewers liked these most. Learn from their appeal, but do not repeat their subjects:")
             lines += [f"- {h['title']} ({h['views']} views)" for h in best]
+        if popular:
+            lines.append("People read about these today. If one leads naturally to a timeless, educational topic in "
+                         "the categories above, prefer it. Ignore celebrities, deaths, politics and entertainment: "
+                         + "; ".join(popular))
         covered = [h["topic"] for h in history[:300]] + rejected
         if covered:
             lines.append("Already covered. Do not suggest the same subject, even reworded:")

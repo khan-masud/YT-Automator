@@ -83,7 +83,7 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
     try:
         settings.require("gemini_api_key", "pexels_api_key")
         db = Database(settings.db_file)
-        ai = AIClient(settings.gemini_api_key, settings.gemini_models)
+        ai = AIClient(settings.gemini_api_key, settings.gemini_models, settings.gemini_writer_models)
         client = None
         if not args.dry_run:
             # Checked first: a revoked token should fail in seconds, not after rendering.
@@ -97,7 +97,7 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
         logger.exception("The run could not start")
         notifier.notify(settings, f"❌ YT Automator ({settings.channel}) could not start: {exc}")
         return 1
-    notes += [f"Gemini model {model}: {reason}. Update GEMINI_MODELS." for model, reason in ai.unavailable.items()]
+    notes += [f"Gemini model {model}: {reason}" for model, reason in ai.unavailable.items()]
     summary = notifier.format_summary(settings.channel, results, notes)
     logger.info("Finished\n%s", summary)
     write_report(db, settings.channel, settings.output_dir / "report.html")
@@ -159,11 +159,14 @@ def cmd_doctor(settings: Settings, _: argparse.Namespace) -> int:
         return "set"
 
     def models() -> str:
-        extra = (settings.image_model,) if settings.visual_mode == "ai" else ()
-        missing = AIClient(settings.gemini_api_key, settings.gemini_models).missing_models(extra)
+        ai = AIClient(settings.gemini_api_key, settings.gemini_models, settings.gemini_writer_models)
+        missing = ai.missing_models()
         if missing:
             raise PipelineError(f"not available: {', '.join(missing)}")
-        return ", ".join(settings.gemini_models + extra)
+        return ", ".join(dict.fromkeys(settings.gemini_models + settings.gemini_writer_models))
+
+    def pictures() -> str:
+        return "AI pictures (Cloudflare)" if settings.draws_pictures else "footage (no Cloudflare account set)"
 
     def font() -> str:
         found = run(["fc-match", settings.caption_font], timeout=20).stdout.strip()
@@ -178,7 +181,7 @@ def cmd_doctor(settings: Settings, _: argparse.Namespace) -> int:
 
     failed = False
     checks = [("FFmpeg", lambda: ensure_ffmpeg() or "installed"), ("API keys", keys), ("Gemini models", models),
-              ("Caption font", font), ("YouTube token", token)]
+              ("Pictures", pictures), ("Caption font", font), ("YouTube token", token)]
     for name, check in checks:
         try:
             print(f"OK    {name}: {check()}")

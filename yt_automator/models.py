@@ -29,6 +29,7 @@ class Script:
     description: str
     tags: list[str]
     thumbnail_text: str = ""
+    source_urls: list[str] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -51,6 +52,7 @@ class Clip:
     kind: str  # "video" or "image"
     credit: str = ""
     move: str = "push_in"
+    fit: bool = False  # show the whole picture on a blurred background instead of cropping it
     transition: str = ""  # xfade name for the change into this shot; empty means a hard cut
 
 

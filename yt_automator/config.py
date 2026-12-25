@@ -22,7 +22,7 @@ from yt_automator.errors import ConfigError
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PRIVACY_STATUSES = ("public", "private", "unlisted")
-VISUAL_MODES = ("stock", "ai")
+VISUAL_MODES = ("auto", "ai", "footage")
 
 DEFAULT_CATEGORIES = (
     "human body and health", "animal behaviour", "oceans and marine life", "space and astronomy",
@@ -60,7 +60,13 @@ class Settings:
     channel: str = "default"
     gemini_api_key: str = field(default="", repr=False)
     pexels_api_key: str = field(default="", repr=False)
+    pixabay_api_key: str = field(default="", repr=False)
+    cloudflare_account_id: str = field(default="", repr=False)
+    cloudflare_api_token: str = field(default="", repr=False)
+    # Only models with a free tier. The stronger ones have small daily limits, so they only write scripts.
     gemini_models: tuple[str, ...] = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash")
+    gemini_writer_models: tuple[str, ...] = ("gemini-3.8-flash", "gemini-3.6-flash")
+    wikimedia_contact: str = ""
     niche: str = "interesting facts and educational content for a general audience"
     categories: tuple[str, ...] = DEFAULT_CATEGORIES
     language: str = "English"
@@ -68,14 +74,13 @@ class Settings:
     shorts_count: int = 1
     longs_count: int = 1
 
-    # "stock" is free. "ai" bills every image to the Gemini key, so it is opt-in.
-    visual_mode: str = "stock"
-    image_model: str = "gemini-3.1-flash-lite-image"
-    ai_images_short: int = 10
-    ai_images_long: int = 24
+    # "auto" draws pictures when the free Cloudflare account is set up, and uses footage otherwise.
+    visual_mode: str = "auto"
+    ai_images_short: int = 14  # together with the long video this stays inside the free daily allowance
+    ai_images_long: int = 36
     visual_styles: tuple[str, ...] = ()
 
-    tts_voices: tuple[str, ...] = ("en-US-ChristopherNeural",)
+    tts_voices: tuple[str, ...] = ("en-US-AndrewMultilingualNeural",)
     tts_rate: str = "+6%"
     tts_fallback: bool = True
     tts_fallback_lang: str = "en"
@@ -110,6 +115,10 @@ class Settings:
     queue_file: Path = BASE_DIR / "topics_queue.txt"
 
     @property
+    def draws_pictures(self) -> bool:
+        return self.visual_mode != "footage" and bool(self.cloudflare_account_id and self.cloudflare_api_token)
+
+    @property
     def db_file(self) -> Path:
         name = "yt_automator" if self.channel == "default" else self.channel
         return self.data_dir / f"{name}.db"
@@ -130,6 +139,10 @@ class Settings:
             raise ConfigError(f"YOUTUBE_PRIVACY_STATUS must be one of {', '.join(PRIVACY_STATUSES)}")
         if self.visual_mode not in VISUAL_MODES:
             raise ConfigError(f"VISUAL_MODE must be one of {', '.join(VISUAL_MODES)}")
+        if self.visual_mode == "ai" and not self.draws_pictures:
+            raise ConfigError("VISUAL_MODE=ai needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+        if self.cloudflare_account_id and not re.fullmatch(r"[0-9a-fA-F]{32}", self.cloudflare_account_id):
+            raise ConfigError("CLOUDFLARE_ACCOUNT_ID must have 32 hexadecimal characters")
         if not 3 <= self.ai_images_short <= 60 or not 3 <= self.ai_images_long <= 60:
             raise ConfigError("AI_IMAGES_SHORT and AI_IMAGES_LONG must be between 3 and 60")
         if not re.fullmatch(r"[+-]\d{1,2}%", self.tts_rate):
@@ -176,7 +189,12 @@ def _path(value: object) -> Path:
 _ENV = {
     "GEMINI_API_KEY": ("gemini_api_key", str),
     "PEXELS_API_KEY": ("pexels_api_key", str),
+    "PIXABAY_API_KEY": ("pixabay_api_key", str),
+    "CLOUDFLARE_ACCOUNT_ID": ("cloudflare_account_id", str),
+    "CLOUDFLARE_API_TOKEN": ("cloudflare_api_token", str),
     "GEMINI_MODELS": ("gemini_models", _list),
+    "GEMINI_WRITER_MODELS": ("gemini_writer_models", _list),
+    "WIKIMEDIA_CONTACT": ("wikimedia_contact", str),
     "CHANNEL_NICHE": ("niche", str),
     "TOPIC_CATEGORIES": ("categories", _list),
     "CONTENT_LANGUAGE": ("language", str),
@@ -184,7 +202,6 @@ _ENV = {
     "DAILY_SHORTS_COUNT": ("shorts_count", int),
     "DAILY_LONGFORM_COUNT": ("longs_count", int),
     "VISUAL_MODE": ("visual_mode", str),
-    "GEMINI_IMAGE_MODEL": ("image_model", str),
     "AI_IMAGES_SHORT": ("ai_images_short", int),
     "AI_IMAGES_LONG": ("ai_images_long", int),
     "VISUAL_STYLES": ("visual_styles", lambda v: _list(v if isinstance(v, list) else str(v).replace(";", "\n"
@@ -220,7 +237,8 @@ _ENV = {
     "TOPIC_QUEUE_FILE": ("queue_file", _path),
 }
 _PARSERS = dict(_ENV.values())
-_SECRET_FIELDS = {"gemini_api_key", "pexels_api_key", "telegram_bot_token", "discord_webhook_url"}
+_SECRET_FIELDS = {"gemini_api_key", "pexels_api_key", "pixabay_api_key", "cloudflare_account_id",
+                  "cloudflare_api_token", "telegram_bot_token", "discord_webhook_url"}
 
 
 def load_settings(channel: str | None = None, env: Mapping[str, str] | None = None) -> Settings:

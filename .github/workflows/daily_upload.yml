@@ -20,9 +20,9 @@ on:
         type: string
         default: ''
       visual_mode:
-        description: Pictures (ai = paid Gemini images)
+        description: Pictures (both are free)
         type: choice
-        options: [default, stock, ai]
+        options: [default, footage, ai]
         default: default
 
 permissions:
@@ -76,6 +76,9 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
           YOUTUBE_TOKEN: ${{ secrets.YOUTUBE_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -91,7 +94,8 @@ jobs:
           DAILY_LONGFORM_COUNT: ${{ vars.DAILY_LONGFORM_COUNT }}
           VISUAL_MODE: ${{ (inputs.visual_mode && inputs.visual_mode != 'default') && inputs.visual_mode || vars.VISUAL_MODE }}
           VISUAL_STYLES: ${{ vars.VISUAL_STYLES }}
-          GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL }}
+          GEMINI_WRITER_MODELS: ${{ vars.GEMINI_WRITER_MODELS }}
+          WIKIMEDIA_CONTACT: ${{ vars.WIKIMEDIA_CONTACT }}
           AI_IMAGES_SHORT: ${{ vars.AI_IMAGES_SHORT }}
           AI_IMAGES_LONG: ${{ vars.AI_IMAGES_LONG }}
           TTS_VOICES: ${{ vars.TTS_VOICES }}

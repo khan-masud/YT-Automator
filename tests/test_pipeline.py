@@ -11,6 +11,7 @@ from yt_automator.config import FormatSpec
 from yt_automator.models import Clip, Script, Section
 from yt_automator.pipeline import Pipeline, chapters
 from yt_automator.report import write_report
+from yt_automator.research import Source
 
 TEXT = "Honey never spoils in a sealed jar. Bacteria cannot live there."
 
@@ -46,13 +47,21 @@ def world(settings, db, tmp_path, make_media, monkeypatch):
     monkeypatch.setattr(module.tts, "synthesize", synthesize)
     ai = FakeAI(
         TopicIdeas={"topics": [{"title": "Honey never spoils in a jar", "category": "food"}]},
-        DuplicateIndexes={"duplicate_indexes": []}, FactReport={"issues": []},
+        DuplicateIndexes={"duplicate_indexes": []}, Hooks={"hooks": []},
+        Review={"issues": [], "hook_score": 9, "pacing_score": 9, "clarity_score": 9, "improvements": []},
         ScriptOut=lambda _: {"title": "Honey never spoils", "description": "D", "tags": ["honey"],
                              "thumbnail_text": "NEVER SPOILS", "sections": [{"heading": "", "text": TEXT}]},
         Metadata={"title": "My own title", "description": "D", "tags": [], "thumbnail_text": ""})
 
+    class Research:
+        def research(self, topic):
+            return [Source("Honey", "text")]
+
+        def popular_subjects(self):
+            return ["Bee"]
+
     def build(youtube, **changes):
-        return Pipeline(replace(settings, **changes), db, ai, youtube=youtube, visuals=Visuals())
+        return Pipeline(replace(settings, **changes), db, ai, youtube=youtube, visuals=Visuals(), researcher=Research())
     return build
 
 
@@ -62,7 +71,8 @@ def test_publishes_records_and_then_refuses_the_same_topic(world, db):
     assert (first.status, first.video_id) == ("published", "video1")
     row = db.history()[0]
     assert row["topic"] == "Honey never spoils in a jar" and row["category"] == "food"
-    assert "Footage: Pexels" in youtube.uploads[0]["snippet"]["description"]
+    assert "Footage: Ann" in youtube.uploads[0]["snippet"]["description"]
+    assert "https://en.wikipedia.org/wiki/Honey" in youtube.uploads[0]["snippet"]["description"]
     assert db.recent_assets() == {"pexels:photo:1"}
     assert second.status == "skipped" and len(youtube.uploads) == 1
 

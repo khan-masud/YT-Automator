@@ -20,7 +20,7 @@ def env(tmp_path, **extra):
 def test_empty_variables_mean_default(base):
     s = load_settings(env=env(base, GEMINI_MODELS="", DAILY_SHORTS_COUNT=" ", APPROVAL_MODE=""))
     assert s.shorts_count == 1 and s.gemini_models[0] == "gemini-3.5-flash-lite" and not s.approval_mode
-    assert s.visual_mode == "stock"  # paid pictures are never on by default
+    assert not s.draws_pictures  # works without any optional account
 
 
 def test_profile_is_overridden_by_environment(base):
@@ -33,7 +33,8 @@ def test_profile_is_overridden_by_environment(base):
 @pytest.mark.parametrize("values", [
     {"YOUTUBE_PRIVACY_STATUS": "hidden"}, {"DAILY_SHORTS_COUNT": "many"}, {"DAILY_SHORTS_COUNT": "-1"},
     {"APPROVAL_MODE": "maybe"}, {"PUBLISH_TIME": "25:00"}, {"PUBLISH_TIME": "10:00", "PUBLISH_TIMEZONE": "Mars/X"},
-    {"VISUAL_MODE": "video"}, {"TTS_RATE": "fast"}, {"CHANNEL": "../etc"}, {"CHANNEL": "missing"},
+    {"VISUAL_MODE": "video"}, {"VISUAL_MODE": "ai"}, {"CLOUDFLARE_ACCOUNT_ID": "../x"},
+    {"TTS_RATE": "fast"}, {"CHANNEL": "../etc"}, {"CHANNEL": "missing"},
 ])
 def test_invalid_settings_are_rejected(base, values):
     with pytest.raises(ConfigError):

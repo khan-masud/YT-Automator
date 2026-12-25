@@ -23,22 +23,26 @@ _TIMEOUT_MS = 120_000
 
 
 class AIClient:
-    def __init__(self, api_key: str, models: tuple[str, ...], *, attempts: int = 3,
-                 client: genai.Client | None = None):
+    def __init__(self, api_key: str, models: tuple[str, ...], writer_models: tuple[str, ...] = (), *,
+                 attempts: int = 3, client: genai.Client | None = None):
         self.models = models
+        self.writer_models = writer_models
         self.attempts = attempts
         self.unavailable: dict[str, str] = {}  # model -> reason, reported in the run summary
         self._client = client or genai.Client(
             api_key=api_key, http_options=types.HttpOptions(timeout=_TIMEOUT_MS))
 
-    def generate(self, prompt: str, schema: type[T], *, temperature: float = 1.0) -> T:
-        """Returns a validated ``schema`` instance from the first model that produces one."""
+    def generate(self, prompt: str, schema: type[T], *, temperature: float = 1.0, writer: bool = False) -> T:
+        """Returns a validated ``schema`` instance from the first model that produces one.
+
+        ``writer`` asks the stronger models first.
+        """
         config = types.GenerateContentConfig(
             response_mime_type="application/json", response_schema=schema, temperature=temperature,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         last_error: Exception | None = None
 
-        for model in self.models:
+        for model in dict.fromkeys((self.writer_models if writer else ()) + self.models):
             if model in self.unavailable:
                 continue
             for attempt in range(1, self.attempts + 1):
@@ -51,7 +55,11 @@ class AIClient:
                         raise AIError(f"Gemini rejected the API key or project: {exc}") from exc
                     if exc.code == 404:
                         # A retired model stays retired: do not ask it again in this run.
-                        self.unavailable[model] = "model not found or retired"
+                        self.unavailable[model] = "model not found or retired; update the model list"
+                    if exc.code == 429 and "PerDay" in str(exc):
+                        self.unavailable[model] = "the free daily limit is used up"
+                        logger.warning("Model %s: free daily limit reached", model)
+                        break
                     if exc.code not in _TRANSIENT_CODES:
                         logger.warning("Model %s failed (%s); trying the next model", model, exc.code)
                         break
@@ -62,33 +70,12 @@ class AIClient:
                     reason = type(exc).__name__
                 logger.warning("Model %s attempt %d/%d failed: %s", model, attempt, self.attempts, reason)
                 if attempt < self.attempts:
-                    time.sleep(min(2**attempt + random.uniform(0, 2), 20))  # noqa: S311
+                    # Free limits are counted per minute, so a 429 needs a longer pause.
+                    pause = 20 * attempt if reason == "HTTP 429" else 2**attempt
+                    time.sleep(pause + random.uniform(0, 2))  # noqa: S311
         raise AIError(f"All Gemini models failed. Last error: {last_error}") from last_error
 
-    def generate_image(self, prompt: str, model: str, aspect_ratio: str) -> bytes:
-        """Returns one picture. Billed per successful request."""
-        config = types.GenerateContentConfig(
-            response_modalities=["IMAGE"], image_config=types.ImageConfig(aspect_ratio=aspect_ratio))
-        last_error: Exception | None = None
-        for attempt in range(1, self.attempts + 1):
-            try:
-                response = self._client.models.generate_content(model=model, contents=prompt, config=config)
-                for candidate in response.candidates or []:
-                    for part in (candidate.content and candidate.content.parts) or []:
-                        if part.inline_data and part.inline_data.data:
-                            return part.inline_data.data
-                raise AIError("The model returned no picture (the prompt may have been blocked)")
-            except errors.APIError as exc:
-                last_error = exc
-                if exc.code not in _TRANSIENT_CODES:
-                    break
-            except httpx2.HTTPError as exc:
-                last_error = exc
-            if attempt < self.attempts:
-                time.sleep(min(2**attempt + random.uniform(0, 2), 20))  # noqa: S311
-        raise AIError(f"Image generation failed: {last_error}") from last_error
-
-    def missing_models(self, extra: tuple[str, ...] = ()) -> list[str]:
+    def missing_models(self) -> list[str]:
         """Configured models that the API key cannot use."""
         available = {(m.name or "").removeprefix("models/") for m in self._client.models.list()}
-        return [m for m in (*self.models, *extra) if m not in available]
+        return [m for m in dict.fromkeys(self.models + self.writer_models) if m not in available]

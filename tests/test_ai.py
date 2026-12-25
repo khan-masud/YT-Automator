@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from yt_automator import ai_client
 from yt_automator.ai_client import AIClient
 from yt_automator.errors import AIError, QualityError
+from yt_automator.research import Source
 from yt_automator.script_generator import ScriptGenerator
 
 
@@ -69,10 +70,7 @@ def test_real_sdk_request(monkeypatch):
 
     def handler(request):
         seen["path"], seen["body"] = request.url.path, json.loads(request.content)
-        if "image" in request.url.path:
-            part = {"inlineData": {"mimeType": "image/png", "data": "aGk="}}
-        else:
-            part = {"text": '{"value": 5}'}
+        part = {"text": '{"value": 5}'}
         return httpx2.Response(200, json={"candidates": [{"content": {"role": "model", "parts": [part]}}]})
 
     sdk = genai.Client(api_key="k", http_options=types.HttpOptions(
@@ -80,8 +78,6 @@ def test_real_sdk_request(monkeypatch):
     ai = AIClient("k", ("m",), client=sdk)
     assert ai.generate("p", Out).value == 5
     assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
-    assert ai.generate_image("p", "m-image", "9:16") == b"hi"
-    assert "9:16" in json.dumps(seen["body"])
 
 
 def script(words, title="A perfectly fine title"):
@@ -89,15 +85,44 @@ def script(words, title="A perfectly fine title"):
             "sections": [{"heading": "h", "text": "word " * words}]}
 
 
+HOOKS = {"hooks": [{"text": "Weak", "curiosity": 5, "clarity": 5, "honesty": 9},
+                   {"text": "Lie", "curiosity": 10, "clarity": 10, "honesty": 2},
+                   {"text": "Strong", "curiosity": 9, "clarity": 9, "honesty": 8}]}
+
+
+def review(score=9, issues=(), improvements=()):
+    return {"issues": [{"claim": c, "problem": "false"} for c in issues], "hook_score": score, "pacing_score": 9,
+            "clarity_score": 9, "improvements": list(improvements)}
+
+
 def test_script_is_rewritten_after_failed_checks(settings):
-    ai = FakeAI(ScriptOut=[script(10), script(100), script(100)],
-                FactReport=[{"issues": [{"claim": "c", "problem": "false"}]}, {"issues": []}])
-    ScriptGenerator(settings, ai).write("t", "short")
+    ai = FakeAI(Hooks=HOOKS, ScriptOut=[script(10), script(100), script(100)], Review=[review(issues=["c"]), review()])
+    result = ScriptGenerator(settings, ai).write("t", "short", sources=[Source("Honey", "Honey facts")])
     prompts = [p for name, p in ai.prompts if name == "ScriptOut"]
+    assert "version of it: Strong" in prompts[0] and "Honey facts" in prompts[0]
     assert "has 10 words" in prompts[1] and "Factual problem: 'c'" in prompts[2]
+    assert result.source_urls == ["https://en.wikipedia.org/wiki/Honey"]
+
+
+def test_style_advice_causes_one_rewrite_but_errors_always_block(settings):
+    ai = FakeAI(Hooks=HOOKS, ScriptOut=script(100), Review=review(5, improvements=["cut it"]))
+    ScriptGenerator(settings, ai).write("t", "short")
+    assert [n for n, _ in ai.prompts].count("ScriptOut") == 2
+    ai = FakeAI(Hooks=HOOKS, ScriptOut=script(100), Review=review(issues=["c"]))
+    with pytest.raises(QualityError):
+        ScriptGenerator(settings, ai).write("t", "short")
 
 
 def test_script_gives_up_instead_of_publishing_a_bad_one(settings):
-    ai = FakeAI(ScriptOut=script(100, "Taken title"))
+    ai = FakeAI(Hooks=HOOKS, ScriptOut=script(100, "Taken title"))
     with pytest.raises(QualityError):
         ScriptGenerator(settings, ai).write("t", "short", ["taken title"])
+
+
+def test_daily_limit_moves_on_without_waiting(monkeypatch):
+    limit = errors.APIError(429, {"error": {"code": 429, "message": "GenerateRequestsPerDayPerProject", "status": "R"}})
+    ai, calls = client(monkeypatch, limit, '{"value": 1}', '{"value": 1}')
+    ai.writer_models = ("w",)
+    ai.generate("p", Out, writer=True)
+    ai.generate("p", Out)
+    assert calls == ["w", "a", "a"] and "daily limit" in ai.unavailable["w"]

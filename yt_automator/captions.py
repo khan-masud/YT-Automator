@@ -8,6 +8,7 @@ from yt_automator.models import Word
 
 _MAX_GAP = 0.6  # a longer pause starts a new caption
 _YELLOW = "&H00FFFF&"
+_GREEN = "&H7DFF5A&"  # numbers stay highlighted, because they carry the surprise
 
 
 def ass_time(seconds: float) -> str:
@@ -57,7 +58,8 @@ def write_captions(words: list[Word], out: Path, size: tuple[int, int], font: st
                 continue
             text = " ".join(
                 f"{{\\c{_YELLOW}\\fscx88\\fscy88\\t(0,90,\\fscx108\\fscy108)}}{show(w.text)}{{\\r}}"
-                if w is word else show(w.text)
+                if w is word else f"{{\\c{_GREEN}}}{show(w.text)}{{\\r}}" if any(c.isdigit() for c in w.text)
+                else show(w.text)
                 for w in group)
             lines.append(f"Dialogue: 0,{ass_time(word.start)},{ass_time(end)},Default,{text}")
     out.write_text(_header(size, style) + "\n".join(lines) + "\n", encoding="utf-8")

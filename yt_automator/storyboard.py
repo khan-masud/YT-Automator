@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from yt_automator.ai_client import AIClient
 from yt_automator.config import FormatSpec, Settings
 from yt_automator.errors import AIError, QualityError
+from yt_automator.images import ImageClient
 from yt_automator.models import Clip, Shot, Word
 
 logger = logging.getLogger(__name__)
@@ -69,8 +70,8 @@ def add_motion(clips: list[Clip]) -> None:
 class Illustrator:
     """Draws one consistent set of pictures for a video."""
 
-    def __init__(self, settings: Settings, ai: AIClient):
-        self.settings, self.ai = settings, ai
+    def __init__(self, settings: Settings, ai: AIClient, images: ImageClient):
+        self.settings, self.ai, self.images = settings, ai, images
 
     def illustrate(self, shots: list[Shot], spec: FormatSpec, folder: Path, seed: int) -> list[Clip]:
         """Returns one clip per shot. Neighbouring shots may share a picture with another camera move."""
@@ -93,13 +94,13 @@ class Illustrator:
                       "No text, letters, numbers, logos, borders or watermarks.")
             path = folder / f"picture_{n:02d}.png"
             try:
-                path.write_bytes(self.ai.generate_image(prompt, self.settings.image_model, spec.aspect_ratio))
+                path.write_bytes(self.images.generate(prompt, spec.aspect_ratio))
                 return str(path)
             except AIError as exc:
                 logger.warning("Picture %d/%d failed: %s", n + 1, count, exc)
                 return None
 
-        # The first picture is drawn alone: if the key has no image access, only one request is wasted.
+        # The first picture is drawn alone: a wrong token then costs one request, not all of them.
         first = draw(0)
         if first is None:
             raise AIError("The first picture failed, so AI visuals are not available for this video")
@@ -128,7 +129,7 @@ For each of the {len(texts)} numbered narration parts, describe one picture in E
 NARRATION PARTS:
 {numbered}"""
         for _ in range(2):
-            board = self.ai.generate(prompt, Storyboard)
+            board = self.ai.generate(prompt, Storyboard, writer=True)
             if len(board.scenes) >= len(texts):
                 return board
             logger.warning("The storyboard has %d of %d scenes; asking again", len(board.scenes), len(texts))

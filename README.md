@@ -1,10 +1,10 @@
 # YT Automator
 
 Produces, renders and publishes YouTube Shorts (9:16) and long videos (16:9) without manual work:
-topic, script, fact check, voice, pictures, captions, sound, upload.
+topic, research, script, fact check, voice, pictures, captions, sound, upload.
 
 ```text
-queue / AI topic -> script -> fact check -> voice -> shots -> pictures -> render -> quality gate -> YouTube
+queue / AI topic -> research -> script -> review -> voice -> shots -> pictures -> render -> quality gate -> YouTube
       ^                                                                                              |
       +---------------------- history, view counts (automation-state branch) <-----------------------+
 ```
@@ -15,7 +15,9 @@ queue / AI topic -> script -> fact check -> voice -> shots -> pictures -> render
   meaning. If nothing new is found, the video is skipped and you are told.
 - **Edited to the narration.** The picture changes with each phrase, with camera moves, transitions with sound,
   and captions that highlight the spoken word.
-- **Two looks.** Free Pexels footage, or illustrated scenes in one consistent art style (`VISUAL_MODE=ai`).
+- **Researched.** Scripts are based on Wikipedia articles, open with the best of eight hooks, and are revised after
+  an editorial and factual review. Sources are linked in the description.
+- **Two looks.** AI-drawn scenes in one consistent art style, or free footage and archive pictures.
 - **Checked before upload.** Script length, facts, title, duration, resolution and audio. The fact check is done
   by AI: it lowers the risk of mistakes but does not replace your own review.
 - **Tells you.** Telegram, Discord and the GitHub run page show the result, including the reason for failures.
@@ -59,19 +61,33 @@ do not need to be removed. With `script` instead of `topic`, your text is spoken
 
 All settings are listed in [.env.example](.env.example).
 
-## AI pictures and their cost
+## Free by design
 
-`VISUAL_MODE=ai` needs a Gemini key with billing. The price below was about $0.034 per picture in December 2026;
-check [the current price](https://ai.google.dev/gemini-api/docs/pricing).
+The project uses only services that cost nothing, and it has no paid option.
 
-| Video | Pictures (highest number) | About |
+| Task | Service | Free limit |
 |---|---|---|
-| Short | `AI_IMAGES_SHORT=10` | $0.34 |
-| Long | `AI_IMAGES_LONG=24` | $0.81 |
+| Topics, scripts, checks | Gemini API | Daily request limits; when one model is used up, the next one takes over |
+| Facts, popular subjects | Wikipedia | No key needed |
+| AI pictures (optional) | Cloudflare Workers AI | 10,000 neurons a day, about 60 pictures |
+| Footage | Pexels, Pixabay (optional), Wikimedia Commons | Request limits far above daily use |
+| Voice | Edge-TTS, gTTS as fallback | Unofficial services, no key needed |
+| Rendering | GitHub Actions | Free for public repositories |
 
-If pictures cannot be drawn, the video is made with stock footage and the summary says so.
-The built-in styles are clearly not realistic. If you choose a photorealistic style, set
-`DECLARE_SYNTHETIC_MEDIA=true` where [YouTube's rules](https://support.google.com/youtube/answer/14328491) require it.
+**Keep billing switched off** in the Google Cloud project that owns the Gemini key. Without billing, requests over
+the limit fail; with billing, Google charges for text requests too.
+
+### Switch on AI pictures
+
+1. Create a free account at [Cloudflare](https://dash.cloudflare.com/sign-up). No card is needed; stay on the
+   Workers **Free** plan.
+2. Open *Workers AI > Use REST API*, copy the account ID and create an API token.
+3. Save them as the secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+
+The tool counts its use and stops before the free allowance ends. If pictures cannot be drawn, the video is made
+with footage and the summary says so. The built-in styles are clearly not realistic. If you choose a photorealistic
+style, set `DECLARE_SYNTHETIC_MEDIA=true` where
+[YouTube's rules](https://support.google.com/youtube/answer/14328491) require it.
 
 ## GitHub Actions
 
@@ -82,6 +98,8 @@ Add these **secrets** under *Settings > Secrets and variables > Actions*:
 | `GEMINI_API_KEY`, `PEXELS_API_KEY` | Your keys |
 | `YOUTUBE_CLIENT_SECRETS` | Contents of `client_secrets.json` |
 | `YOUTUBE_TOKEN` | Contents of `youtube_token.json` |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Optional: free AI pictures |
+| `PIXABAY_API_KEY` | Optional: more footage |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DISCORD_WEBHOOK_URL` | Optional messages |
 
 Other settings go into the **Variables** tab under their names from `.env.example`.

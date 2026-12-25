@@ -14,7 +14,7 @@ class FakeAI:
     def __init__(self, **answers):
         self.answers, self.prompts, self.unavailable = answers, [], {}
 
-    def generate(self, prompt, schema, *, temperature=1.0):
+    def generate(self, prompt, schema, *, temperature=1.0, writer=False):
         self.prompts.append((schema.__name__, prompt))
         answer = self.answers[schema.__name__]
         if isinstance(answer, list):
