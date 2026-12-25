@@ -59,7 +59,7 @@ jobs:
 
       - name: Migrate history from the v1 cache
         if: steps.state.outputs.found == 'false'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: data/yt_automator.db
           key: sqlite-db-v1-none
