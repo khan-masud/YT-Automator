@@ -40,9 +40,9 @@ jobs:
       CHANNEL: ${{ vars.CHANNEL || 'default' }}
       DRY_RUN: ${{ inputs.dry_run || false }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: pip
@@ -59,7 +59,7 @@ jobs:
 
       - name: Migrate history from the v1 cache
         if: steps.state.outputs.found == 'false'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: data/yt_automator.db
           key: sqlite-db-v1-none
@@ -133,7 +133,7 @@ jobs:
 
       - name: Attach report, log and dry-run videos
         if: always() && steps.pipeline.outcome != 'skipped'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: run-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 7

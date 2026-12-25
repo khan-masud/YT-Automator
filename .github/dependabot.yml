@@ -1,13 +1,22 @@
+# One pull request a month for each group.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       python:
         patterns: ['*']
+    ignore:
+      - dependency-name: click  # gTTS does not accept 8.2 or newer
+        versions: ['>=8.2']
+      - dependency-name: tenacity  # google-genai sets the upper limit
+        versions: ['>=9.2']
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
