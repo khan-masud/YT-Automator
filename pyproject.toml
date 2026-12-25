@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yt-automator"
+version = "2.0.0"
+description = "Automated generation, rendering and publishing of educational YouTube videos."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "edge-tts>=7.4,<8",
+    "google-api-python-client>=2.200,<3",
+    "google-auth-httplib2>=0.4,<1",
+    "google-auth-oauthlib>=1.6,<2",
+    "google-genai>=3.12,<4",
+    "httpx2>=2,<3",
+    "gTTS>=2.5.4,<3",
+    "pydantic>=2.14,<3",
+    "python-dotenv>=1.2,<2",
+    "requests>=2.34,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9,<10", "ruff>=0.17,<0.18"]
+
+[project.scripts]
+yt-automator = "yt_automator.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["yt_automator*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "S", "RUF"]
+# S603/S607: ffmpeg is called with argument lists and never through a shell.
+ignore = ["S603", "S607", "RUF001", "RUF002"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

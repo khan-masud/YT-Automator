@@ -1,7 +1,7 @@
 # Environment & Confidential Credentials
 .env
-client_secrets.json
-youtube_token.json
+client_secrets*.json
+youtube_token*.json
 *.pem
 *.key
 
@@ -10,6 +10,8 @@ venv/
 env/
 ENV/
 __pycache__/
+*.egg-info/
+.ruff_cache/
 *.py[cod]
 *$py.class
 .pytest_cache/
@@ -18,10 +20,12 @@ __pycache__/
 output/
 data/*.db
 logs/*.log
-used_topics.txt
+logs/*.log.*
 assets/
 *.mp4
 *.mp3
+!music/*.mp3
+state/
 *.srt
 
 # IDE & Operating System Files

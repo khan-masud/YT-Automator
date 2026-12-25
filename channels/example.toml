@@ -1,0 +1,11 @@
+# Example of a second channel. Copy it to channels/<name>.toml and run:
+#   python -m yt_automator --channel <name> run
+# Every setting from .env.example that is not a secret can be used, under these lower-case names.
+niche = "science and history explained for a Bangla-speaking audience"
+language = "Bangla"
+tts_voices = ["bn-BD-NabanitaNeural", "bn-BD-PradeepNeural"]
+tts_fallback_lang = "bn"
+caption_font = "Noto Sans Bengali"
+token_file = "youtube_token_example.json"
+shorts_count = 1
+longs_count = 0
