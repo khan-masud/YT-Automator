@@ -2,63 +2,143 @@ name: Daily YouTube Automation Pipeline
 
 on:
   schedule:
-    # Triggers daily at 12:00 UTC (6:00 PM BST)
-    - cron: '0 12 * * *'
-  push:
-    branches: [ main, master ]
-  workflow_dispatch: # Enables manual trigger button on GitHub UI
+    # 12:17 UTC = 6:17 PM in Dhaka. GitHub delays scheduled runs, most of all at full hours.
+    # For an exact publishing time set the PUBLISH_TIME variable.
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Render only (nothing is uploaded; the video is attached to this run)
+        type: boolean
+        default: true
+      shorts:
+        description: Number of Shorts (empty = default)
+        type: string
+        default: ''
+      longs:
+        description: Number of long videos (empty = default)
+        type: string
+        default: ''
+      visual_mode:
+        description: Pictures (ai = paid Gemini images)
+        type: choice
+        options: [default, stock, ai]
+        default: default
+
+permissions:
+  contents: write # only for the automation-state branch
+
+concurrency:
+  group: youtube-pipeline
+  cancel-in-progress: false
 
 jobs:
   generate-and-upload:
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CHANNEL: ${{ vars.CHANNEL || 'default' }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Set up Python 3.11 with Pip Caching
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'requirements.txt'
+          python-version: '3.13'
+          cache: pip
 
-      - name: Cache FFmpeg Binary
-        id: cache-ffmpeg
-        uses: actions/cache@v4
-        with:
-          path: |
-            /usr/bin/ffmpeg
-            /usr/bin/ffprobe
-          key: ffmpeg-binary-ubuntu-latest
-
-      - name: Install FFmpeg (Cache Fallback)
-        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+      - name: Install FFmpeg and fonts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-montserrat fonts-noto-core
 
-      - name: Install Python Dependencies
-        run: |
-          pip install -r requirements.txt
+      - name: Install Python dependencies
+        run: pip install --quiet -r requirements.txt
 
-      - name: Cache & Restore SQLite Database State
-        uses: actions/cache@v4
+      - name: Load publishing history
+        id: state
+        run: scripts/state.sh pull "state/$CHANNEL.jsonl"
+
+      - name: Migrate history from the v1 cache
+        if: steps.state.outputs.found == 'false'
+        uses: actions/cache/restore@v5
         with:
           path: data/yt_automator.db
-          key: sqlite-db-v1-${{ github.run_id }}
-          restore-keys: |
-            sqlite-db-v1-
+          key: sqlite-db-v1-none
+          restore-keys: sqlite-db-v1-
 
-      - name: Configure Environment & Secret Credentials
+      - name: Import publishing history
+        if: steps.state.outputs.found == 'true'
+        run: python -m yt_automator state import "state/$CHANNEL.jsonl"
+
+      - name: Produce and publish
+        id: pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           YOUTUBE_CLIENT_SECRETS: ${{ secrets.YOUTUBE_CLIENT_SECRETS }}
           YOUTUBE_TOKEN: ${{ secrets.YOUTUBE_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          # Repository variables. An undefined one is empty, which means "use the default".
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
+          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE }}
+          TOPIC_CATEGORIES: ${{ vars.TOPIC_CATEGORIES }}
+          CONTENT_LANGUAGE: ${{ vars.CONTENT_LANGUAGE }}
+          FACT_CHECK: ${{ vars.FACT_CHECK }}
+          DAILY_SHORTS_COUNT: ${{ vars.DAILY_SHORTS_COUNT }}
+          DAILY_LONGFORM_COUNT: ${{ vars.DAILY_LONGFORM_COUNT }}
+          VISUAL_MODE: ${{ (inputs.visual_mode && inputs.visual_mode != 'default') && inputs.visual_mode || vars.VISUAL_MODE }}
+          VISUAL_STYLES: ${{ vars.VISUAL_STYLES }}
+          GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL }}
+          AI_IMAGES_SHORT: ${{ vars.AI_IMAGES_SHORT }}
+          AI_IMAGES_LONG: ${{ vars.AI_IMAGES_LONG }}
+          TTS_VOICES: ${{ vars.TTS_VOICES }}
+          TTS_RATE: ${{ vars.TTS_RATE }}
+          TTS_FALLBACK: ${{ vars.TTS_FALLBACK }}
+          TTS_FALLBACK_LANG: ${{ vars.TTS_FALLBACK_LANG }}
+          CAPTION_FONT: ${{ vars.CAPTION_FONT }}
+          CAPTION_WORDS: ${{ vars.CAPTION_WORDS }}
+          TRANSITION_SECONDS: ${{ vars.TRANSITION_SECONDS }}
+          SOUND_EFFECTS: ${{ vars.SOUND_EFFECTS }}
+          MUSIC_VOLUME_DB: ${{ vars.MUSIC_VOLUME_DB }}
+          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS }}
+          YOUTUBE_CATEGORY_ID: ${{ vars.YOUTUBE_CATEGORY_ID }}
+          APPROVAL_MODE: ${{ vars.APPROVAL_MODE }}
+          PUBLISH_TIME: ${{ vars.PUBLISH_TIME }}
+          PUBLISH_TIMEZONE: ${{ vars.PUBLISH_TIMEZONE }}
+          DECLARE_SYNTHETIC_MEDIA: ${{ vars.DECLARE_SYNTHETIC_MEDIA }}
+          CUSTOM_THUMBNAILS: ${{ vars.CUSTOM_THUMBNAILS }}
+          PLAYLIST_SHORT_ID: ${{ vars.PLAYLIST_SHORT_ID }}
+          PLAYLIST_LONG_ID: ${{ vars.PLAYLIST_LONG_ID }}
+          RENDER_WORKERS: '4'
+          SHORTS: ${{ inputs.shorts }}
+          LONGS: ${{ inputs.longs }}
         run: |
-          python setup_secrets.py
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          if [ -n "$SHORTS" ]; then args+=(--shorts "$SHORTS"); fi
+          if [ -n "$LONGS" ]; then args+=(--longs "$LONGS"); fi
+          python -m yt_automator run "${args[@]}"
 
-      - name: Execute Daily Video Pipeline
+      # Also after a failed run: one video may be online although the other one failed.
+      - name: Save publishing history
+        if: always() && steps.pipeline.outcome != 'skipped' && env.DRY_RUN != 'true'
         run: |
-          python main.py
+          python -m yt_automator state export "state/$CHANNEL.jsonl"
+          scripts/state.sh push "state/$CHANNEL.jsonl"
+
+      - name: Attach report, log and dry-run videos
+        if: always() && steps.pipeline.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: run-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            output/report.html
+            logs/run.log
+            ${{ env.DRY_RUN == 'true' && 'output/*/*.mp4' || '' }}
+            ${{ env.DRY_RUN == 'true' && 'output/*/description.txt' || '' }}
+            ${{ env.DRY_RUN == 'true' && 'output/*/thumbnail.jpg' || '' }}
