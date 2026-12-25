@@ -1,182 +1,116 @@
 # YT Automator
 
-An automated end-to-end YouTube content generation and publishing pipeline. **YT Automator** produces, renders, and uploads YouTube Shorts (9:16) and Long-form (16:9) educational content using Google Gemini AI, Microsoft Edge-TTS, Pexels API, FFmpeg, and YouTube Data API v3.
-
----
-
-## Technical Overview
-
-YT Automator is designed for lightweight, high-performance automated content workflows. Unlike traditional video processing frameworks that rely on heavy Python video wrappers (e.g., MoviePy), YT Automator leverages direct native FFmpeg subprocess pipelines. This eliminates memory leaks, minimizes CPU consumption, and guarantees fast rendering times.
-
-```
-+-------------------+      +-------------------+      +-------------------+
-| Topic Resolution  | ---> | Script Generation | ---> | TTS Voiceover     |
-| (Manual / AI)     |      | (Gemini 3.x/2.5)  |      | (Edge-TTS / gTTS) |
-+-------------------+      +-------------------+      +-------------------+
-                                                                |
-+-------------------+      +-------------------+                v
-| YouTube Upload    | <--- | FFmpeg Assembly   | <--- +-------------------+
-| (YouTube Data API)|      | & Subtitle Burn   |      | Visual Fetching   |
-+-------------------+      +-------------------+      | (Pexels / Fallback)|
-                                                      +-------------------+
-```
-
----
-
-## Core Capabilities
-
-- **Resilient Multi-Model Cascade**: Leverages Google Gemini models with automatic cascading priority (`gemini-3.5-flash-lite` $\rightarrow$ `gemini-2.5-flash` $\rightarrow$ `gemini-2.0-flash` $\rightarrow$ `gemini-1.5-flash`). Handles `503 Service Unavailable`, `429 Rate Limits`, and network drops with exponential backoff & jitter.
-- **Intelligent Topic & Script Synthesis**: Generates engaging spoken scripts, high-CTR titles, SEO-optimized descriptions, and relevant tags with structured JSON validation.
-- **Emergency Offline Fallbacks**: Includes curated evergreen educational topics and heuristic rule-based visual scene extractors to guarantee 100% pipeline uptime even during 3rd-party API outages.
-- **Manual Override Queue**: Accepts custom topics or pre-written scripts via `topics_queue.txt` or SQLite database queue before falling back to AI generation.
-- **Synchronized Subtitle Overlays**: Produces dynamic word-by-word SRT captions styled with modern yellow text (`#FFFF00`) and solid black outlines for high-retention YouTube Shorts and Reels.
-- **Context-Aware Asset Retrieval**: Queries Pexels API for relevant stock footage and high-resolution images with Ken Burns dynamic zoom effects.
-- **Direct FFmpeg Rendering**: Composes 30 FPS MP4 video streams, merges AAC voiceover audio, and burns subtitle layers directly via native FFmpeg subprocesses.
-- **Automated YouTube Publishing**: Handles OAuth2 authentication, automatic token renewal, and video uploads using YouTube Data API v3.
-- **GitHub Actions CI/CD Integration**: Supports 100% cloud-hosted daily execution via scheduled GitHub Actions workflows.
-
----
-
-## Directory Architecture
+Produces, renders and publishes YouTube Shorts (9:16) and long videos (16:9) without manual work:
+topic, script, fact check, voice, pictures, captions, sound, upload.
 
 ```text
-yt_automation/
-├── .github/
-│   └── workflows/
-│       └── daily_upload.yml       # Scheduled GitHub Actions CI/CD workflow
-├── assets/                        # Local temporary asset storage
-├── data/                          # SQLite persistent database storage
-├── logs/                          # Pipeline execution log files
-├── output/                        # Rendered MP4 output directories
-├── .env.example                   # Environment configuration template
-├── .gitignore                     # Git exclusion rules for secrets and outputs
-├── ai_client.py                   # Resilient Gemini AI client with multi-model cascade
-├── config.py                      # Centralized configuration and path loader
-├── db_manager.py                  # SQLite database manager and topic deduplication
-├── main.py                        # Main pipeline orchestrator script
-├── script_generator.py            # Topic and script synthesis module
-├── setup_secrets.py               # GitHub Secrets bootstrap module
-├── topic_manager.py               # Manual queue manager
-├── tts_generator.py               # Audio voiceover and boundary timing engine
-├── video_builder.py               # FFmpeg video assembly and caption builder
-├── visual_fetcher.py              # Pexels stock video and photo downloader
-├── youtube_uploader.py            # YouTube Data API v3 upload module
-├── requirements.txt               # Python package dependencies
-├── topics_queue.txt               # Manual override topic queue file
-└── README.md                      # Project documentation
+queue / AI topic -> script -> fact check -> voice -> shots -> pictures -> render -> quality gate -> YouTube
+      ^                                                                                              |
+      +---------------------- history, view counts (automation-state branch) <-----------------------+
 ```
 
----
+## What it does
 
-## Prerequisites
+- **Never repeats itself.** New topics are compared with everything already published, by subject and by
+  meaning. If nothing new is found, the video is skipped and you are told.
+- **Edited to the narration.** The picture changes with each phrase, with camera moves, transitions with sound,
+  and captions that highlight the spoken word.
+- **Two looks.** Free Pexels footage, or illustrated scenes in one consistent art style (`VISUAL_MODE=ai`).
+- **Checked before upload.** Script length, facts, title, duration, resolution and audio. The fact check is done
+  by AI: it lowers the risk of mistakes but does not replace your own review.
+- **Tells you.** Telegram, Discord and the GitHub run page show the result, including the reason for failures.
 
-- **Python**: Version 3.10 or higher
-- **FFmpeg & FFprobe**: Must be installed and accessible in your system `PATH`
-- **Google Gemini API Key**: Obtain from [Google AI Studio](https://aistudio.google.com/apikey)
-- **Pexels API Key**: Obtain from [Pexels Developer Portal](https://www.pexels.com/api/)
-- **Google Cloud Console OAuth Credentials**: Configured for YouTube Data API v3 (Desktop App)
+## Setup
 
----
-
-## Installation & Setup
-
-### 1. Clone Repository and Environment Setup
+Requires Python 3.11+, FFmpeg, and the fonts Montserrat and Noto
+(`sudo apt install ffmpeg fonts-montserrat fonts-noto-core`).
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/yt-automator.git
-cd yt-automator
-
-# Create and activate virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows PowerShell: venv\Scripts\activate
-
-# Install Python dependencies
+git clone https://github.com/khan-masud/YT-Automator.git
+cd YT-Automator
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env                               # then add your keys
 ```
 
-### 2. Configure Environment Variables
-
-Copy the `.env.example` template to create your local `.env` file:
+1. Create a [Gemini key](https://aistudio.google.com/apikey) and a [Pexels key](https://www.pexels.com/api/).
+2. In the [Google Cloud Console](https://console.cloud.google.com/) enable **YouTube Data API v3**, create an
+   OAuth client of type *Desktop app* and save it as `client_secrets.json`.
+3. Sign in and check everything:
 
 ```bash
-cp .env.example .env
+python -m yt_automator auth
+python -m yt_automator doctor
 ```
 
-Edit `.env` and fill in your credentials:
+## Use
 
-```env
-# API Keys & Model Cascade
-GEMINI_API_KEY=your_actual_gemini_api_key
-GEMINI_MODELS=gemini-3.5-flash-lite,gemini-2.5-flash,gemini-2.0-flash,gemini-1.5-flash
-PEXELS_API_KEY=your_actual_pexels_api_key
-
-# YouTube Configuration & Channel Settings
-YOUTUBE_CLIENT_SECRETS_FILE=client_secrets.json
-CHANNEL_NICHE=interesting facts and educational content for a general audience
-DAILY_SHORTS_COUNT=1
-DAILY_LONGFORM_COUNT=1
-YOUTUBE_PRIVACY_STATUS=private
-```
-
-### 3. YouTube API Credentials
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/).
-2. Create a project and enable **YouTube Data API v3**.
-3. Configure the OAuth Consent Screen and create **OAuth 2.0 Client IDs** (Application type: *Desktop App*).
-4. Download the client secret JSON file and save it as `client_secrets.json` in the root directory.
-
----
-
-## Pipeline Execution
-
-### Local Execution
-
-Run the main orchestrator script:
-
-```bash
-python main.py
-```
-
-Upon initial execution, a browser tab will prompt you to authenticate your YouTube channel. A `youtube_token.json` credential token will be cached locally for future automated runs.
-
-### Manual Queue Override (`topics_queue.txt`)
-
-To supply custom topics or scripts, add entries to `topics_queue.txt` using the pipe (`|`) delimiter:
-
-```text
-# Topic entry: AI writes the script for the specified format
-topic|short|Why octopuses have three hearts
-topic|long|The history of ancient Roman aqueducts
-
-# Script entry: Uses your custom text directly
-script|short|Did you know your brain uses 20 percent of your body energy? That's more than any other organ...
-```
-
-Processed queue items are automatically archived to `used_topics.txt` and synced with the SQLite database.
-
----
-
-## Cloud Deployment (GitHub Actions)
-
-YT Automator includes a pre-configured GitHub Actions workflow located at `.github/workflows/daily_upload.yml`.
-
-### Setup Instructions
-
-1. Push your repository to GitHub.
-2. In your GitHub repository, navigate to **Settings -> Secrets and variables -> Actions**.
-3. Define the following Repository Secrets:
-
-| Secret Name | Description / Value |
+| Command | Effect |
 |---|---|
-| `GEMINI_API_KEY` | Your Google Gemini API Key |
-| `PEXELS_API_KEY` | Your Pexels API Key |
-| `YOUTUBE_CLIENT_SECRETS` | Full raw contents of your `client_secrets.json` file |
-| `YOUTUBE_TOKEN` | Full raw contents of your generated `youtube_token.json` file |
+| `python -m yt_automator run --dry-run` | Render into `output/` without uploading |
+| `python -m yt_automator run` | Produce and publish the daily videos |
+| `python -m yt_automator run --shorts 1 --longs 0` | Choose the numbers for this run |
+| `python -m yt_automator add topic short "Why octopuses have three hearts"` | Queue a topic |
+| `python -m yt_automator approve VIDEO_ID` | Make a private video public |
+| `python -m yt_automator report` | Write `output/report.html` |
 
-Once configured, GitHub Actions will automatically execute daily at **12:00 UTC** without requiring active local machines or servers.
+Topics can also be written into `topics_queue.txt` as `type|format|content`. Each line is produced once; lines
+do not need to be removed. With `script` instead of `topic`, your text is spoken word for word.
 
----
+All settings are listed in [.env.example](.env.example).
+
+## AI pictures and their cost
+
+`VISUAL_MODE=ai` needs a Gemini key with billing. The price below was about $0.034 per picture in December 2026;
+check [the current price](https://ai.google.dev/gemini-api/docs/pricing).
+
+| Video | Pictures (highest number) | About |
+|---|---|---|
+| Short | `AI_IMAGES_SHORT=10` | $0.34 |
+| Long | `AI_IMAGES_LONG=24` | $0.81 |
+
+If pictures cannot be drawn, the video is made with stock footage and the summary says so.
+The built-in styles are clearly not realistic. If you choose a photorealistic style, set
+`DECLARE_SYNTHETIC_MEDIA=true` where [YouTube's rules](https://support.google.com/youtube/answer/14328491) require it.
+
+## GitHub Actions
+
+Add these **secrets** under *Settings > Secrets and variables > Actions*:
+
+| Secret | Value |
+|---|---|
+| `GEMINI_API_KEY`, `PEXELS_API_KEY` | Your keys |
+| `YOUTUBE_CLIENT_SECRETS` | Contents of `client_secrets.json` |
+| `YOUTUBE_TOKEN` | Contents of `youtube_token.json` |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DISCORD_WEBHOOK_URL` | Optional messages |
+
+Other settings go into the **Variables** tab under their names from `.env.example`.
+
+The pipeline runs daily. A manual run (*Actions > Daily YouTube Automation Pipeline > Run workflow*) is a dry run
+unless you untick the box; its video is attached to the run for 7 days.
+
+The history is kept on the `automation-state` branch. Do not delete that branch: without it, old topics can repeat.
+
+**Tokens from version 1** can still upload. For view counts, playlists and `approve`, run
+`python -m yt_automator auth` once more and update `YOUTUBE_TOKEN`.
+
+**A second channel:** copy `channels/example.toml`, and run the pipeline with `CHANNEL` set to its name and that
+channel's own `YOUTUBE_TOKEN`.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && pytest
+```
+
+`requirements*.txt` are generated from `pyproject.toml`:
+
+```bash
+uv pip compile pyproject.toml --python-version 3.11 --universal -o requirements.txt
+uv pip compile pyproject.toml --extra dev --python-version 3.11 --universal -c requirements.txt -o requirements-dev.txt
+```
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for details.
+MIT, see [LICENSE](LICENSE).
