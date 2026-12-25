@@ -76,7 +76,7 @@ class Settings:
 
     # "auto" draws pictures when the free Cloudflare account is set up, and uses footage otherwise.
     visual_mode: str = "auto"
-    ai_images_short: int = 14  # together with the long video this stays inside the free daily allowance
+    ai_images_short: int = 18  # together with the long video this stays inside the free daily allowance
     ai_images_long: int = 36
     visual_styles: tuple[str, ...] = ()
 

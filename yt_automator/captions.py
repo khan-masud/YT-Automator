@@ -6,7 +6,9 @@ from pathlib import Path
 
 from yt_automator.models import Word
 
+_MAX_PORTRAIT_CHARS = 16  # fits on one line, so captions stay at one height
 _MAX_GAP = 0.6  # a longer pause starts a new caption
+_WHITE = "&HFFFFFF&"
 _YELLOW = "&H00FFFF&"
 _GREEN = "&H7DFF5A&"  # numbers stay highlighted, because they carry the surprise
 
@@ -29,11 +31,12 @@ def _header(size: tuple[int, int], style: str) -> str:
             f"Style: {style}\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n")
 
 
-def group_words(words: list[Word], per_caption: int) -> list[list[Word]]:
+def group_words(words: list[Word], per_caption: int, max_chars: int = 1000) -> list[list[Word]]:
     groups: list[list[Word]] = []
     for word in words:
         if (groups and len(groups[-1]) < per_caption and word.start - groups[-1][-1].end <= _MAX_GAP
-                and groups[-1][-1].text[-1:] not in ".!?।"):
+                and len(" ".join(w.text for w in [*groups[-1], word])) <= max_chars
+                and groups[-1][-1].text[-1:] not in ".!?।,;:"):
             groups[-1].append(word)
         else:
             groups.append([word])
@@ -44,11 +47,11 @@ def write_captions(words: list[Word], out: Path, size: tuple[int, int], font: st
     width, height = size
     portrait = height > width
     show = (lambda t: ass_escape(t).upper()) if portrait else ass_escape
-    font_size, margin = (106, 560) if portrait else (62, 84)
+    font_size, margin = (106, 500) if portrait else (62, 84)
     style = (f"Default,{font},{font_size},&H00FFFFFF,&H00000000,&H80000000,-1,1,5,2,2,"
              f"{width // 12},{width // 12},{margin},1")
     lines = []
-    groups = group_words(words, per_caption)
+    groups = group_words(words, per_caption, _MAX_PORTRAIT_CHARS if portrait else 1000)
     for number, group in enumerate(groups):
         limit = groups[number + 1][0].start if number + 1 < len(groups) else float("inf")
         for i, word in enumerate(group):
@@ -56,9 +59,11 @@ def write_captions(words: list[Word], out: Path, size: tuple[int, int], font: st
             end = group[i + 1].start if i + 1 < len(group) else min(word.end + 0.15, limit)
             if end <= word.start:
                 continue
-            text = " ".join(
-                f"{{\\c{_YELLOW}\\fscx88\\fscy88\\t(0,90,\\fscx108\\fscy108)}}{show(w.text)}{{\\r}}"
-                if w is word else f"{{\\c{_GREEN}}}{show(w.text)}{{\\r}}" if any(c.isdigit() for c in w.text)
+            # The whole caption pops in once. Resizing single words would push their neighbours around.
+            pop = "{\\fscx85\\fscy85\\t(0,90,\\fscx100\\fscy100)}" if i == 0 else ""
+            text = pop + " ".join(
+                f"{{\\c{_YELLOW}}}{show(w.text)}{{\\c{_WHITE}}}"
+                if w is word else f"{{\\c{_GREEN}}}{show(w.text)}{{\\c{_WHITE}}}" if any(c.isdigit() for c in w.text)
                 else show(w.text)
                 for w in group)
             lines.append(f"Dialogue: 0,{ass_time(word.start)},{ass_time(end)},Default,{text}")

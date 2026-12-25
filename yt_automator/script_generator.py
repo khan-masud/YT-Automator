@@ -142,6 +142,9 @@ Open with this line, or a sharper version of it: {hook}
 - text: natural spoken language only; no stage directions, markdown, emoji, or section names
 - facts: only well-established ones. Never invent numbers, names, studies or quotes; leave out what is uncertain.
   Take figures and names from the reference material when it is given, and say them in your own words
+- plain words: a 12-year-old understands every word. Say "sweat" instead of "secretions" and "think" instead of
+  "hypothesize". At most one technical name in a short video, and only if the story needs it
+- sentences: at most 14 words, one idea each. Start with the everyday thing the viewer knows, then the surprise
 - detail: one precise, visual detail is worth more than three general statements
 - banned: "fascinating", "incredible", "mind-blowing", "in conclusion", "it is important to note", "delve"
 - do not ask viewers to subscribe inside the narration
@@ -173,7 +176,7 @@ You are a strict fact checker and the editor of a successful YouTube channel. Re
   although experts dispute them. Ignore simplification that does not mislead. Empty if there are none
 - hook_score: would a scrolling stranger stop at the first sentence? (1-10)
 - pacing_score: does every sentence add something new, without filler or repetition? (1-10)
-- clarity_score: can a 14-year-old follow it by ear, at first hearing? (1-10)
+- clarity_score: can a 12-year-old follow it by ear, at first hearing? Jargon or long sentences: 6 at most (1-10)
 - improvements: at most 4 concrete edits that would raise the lowest score; quote the sentence to change
 
 NARRATION:

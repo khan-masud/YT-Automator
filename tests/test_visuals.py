@@ -111,6 +111,24 @@ def test_shots_follow_phrases_and_cover_everything():
     assert all(0.9 < s.end - s.start < 4 for s in shots)
 
 
+def test_pictures_change_fast_without_punctuation():
+    shots = plan_shots(words_for("word " * 100), 40, 2.4)
+    lengths = [s.end - s.start for s in shots]
+    assert max(lengths) <= 2.4 * 1.3 and max(lengths[:2]) <= 2.4
+
+
+def test_storyboard_with_one_repeated_subject_is_redone(settings, tmp_path):
+    def board(subject):
+        return {"scenes": [{"subject": subject.format(i), "picture": "p"} for i in range(6)]}
+
+    art = Art()
+    art.ai = FakeAI(Storyboard=[board("golden helix {}"), board("thing{}")])
+    shots = [Shot(i, i + 1, "t") for i in range(6)]
+    Illustrator(settings, art.ai, art).illustrate(shots, FORMATS["short"], tmp_path, 0)
+    assert "again and again: " in art.ai.prompts[1][1] and "helix" in art.ai.prompts[1][1]
+    assert "thing0" in art.prompts[0]
+
+
 def test_first_transition_needs_three_picture_changes():
     clips = [Clip(p, "image") for p in "aabbccdd"]
     add_motion(clips)
@@ -127,7 +145,8 @@ def test_archive_uses_only_free_licences_and_credits_the_author(settings, db, tm
 class Art:
     def __init__(self, fail=()):
         self.fail, self.prompts = fail, []
-        self.ai = FakeAI(Storyboard={"recurring_subject": "an octopus", "scenes": [f"scene{i}" for i in range(60)]})
+        self.ai = FakeAI(Storyboard={"scenes": [
+            {"subject": f"thing{i}", "picture": f"scene{i}"} for i in range(60)]})
 
     def generate(self, prompt, aspect_ratio):
         self.prompts.append(prompt)

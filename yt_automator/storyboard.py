@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from yt_automator.config import FormatSpec, Settings
 from yt_automator.errors import AIError, QualityError
 from yt_automator.images import ImageClient
 from yt_automator.models import Clip, Shot, Word
+from yt_automator.topics import keywords
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +30,26 @@ MOVES = ("push_in", "pan_right", "pull_out", "tilt_up", "pan_left", "tilt_down")
 TRANSITIONS = ("smoothleft", "zoomin", "smoothup", "fade")
 
 
+class Scene(BaseModel):
+    subject: str
+    picture: str
+
+
 class Storyboard(BaseModel):
-    recurring_subject: str
-    scenes: list[str]
+    scenes: list[Scene]
+
+
+def overused_subjects(scenes: list[Scene]) -> list[str]:
+    """Things that are the subject of more than a third of the pictures, which makes a video look repetitive."""
+    counts = Counter(word for scene in scenes for word in keywords(scene.subject))
+    return [word for word, n in counts.items() if n > max(2, len(scenes) / 3)]
 
 
 def plan_shots(words: list[Word], duration: float, target: float) -> list[Shot]:
-    """Cuts on phrase ends near the target length, so pictures change with the narration."""
+    """Cuts on phrase ends near the target length, so pictures change with the narration.
+
+    The first two shots are shorter, because most viewers decide there.
+    """
     if not words:
         raise QualityError("The voiceover has no word timing")
     groups: list[list[Word]] = [[]]
@@ -43,9 +58,12 @@ def plan_shots(words: list[Word], duration: float, target: float) -> list[Shot]:
         if i + 1 == len(words):
             break
         following = words[i + 1]
-        length = following.start - groups[-1][0].start
+        start = groups[-1][0].start
+        length = following.start - start
+        with_next = (words[i + 2].start if i + 2 < len(words) else duration) - start
+        goal = target * 0.75 if len(groups) <= 2 else target
         phrase_end = word.text[-1:] in ".!?।,;:\u2014" or following.start - word.end > 0.25
-        if length >= target * 1.4 or (length >= target * 0.6 and phrase_end):
+        if with_next > goal * 1.3 or (length >= goal * 0.6 and phrase_end):
             groups.append([])
     if len(groups) > 1 and duration - groups[-1][0].start < target * 0.4:
         tail = groups.pop()
@@ -88,8 +106,8 @@ class Illustrator:
         logger.info("Drawing %d pictures in style: %s", count, style)
 
         def draw(n: int) -> str | None:
-            prompt = (f"{board.scenes[n]}\n\nArt style: {style}.\nRecurring subject, keep identical: "
-                      f"{board.recurring_subject}\nComposition: {spec.aspect_ratio} frame, one clear focal point in "
+            prompt = (f"{board.scenes[n].picture}\n\nMain subject: {board.scenes[n].subject}.\nArt style: {style}.\n"
+                      f"Composition: {spec.aspect_ratio} frame, one clear focal point in "
                       "the upper two thirds, simple lower third. "
                       "No text, letters, numbers, logos, borders or watermarks.")
             path = folder / f"picture_{n:02d}.png"
@@ -117,20 +135,38 @@ class Illustrator:
         numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(texts))
         prompt = f"""\
 You are the art director of an illustrated explainer video. Art style: {style}.
-For each of the {len(texts)} numbered narration parts, describe one picture in English in 25 to 45 words.
+For each of the {len(texts)} numbered narration parts, give:
+- subject: the one thing the viewer sees first, in 2 to 5 words
+- picture: a description of the picture in English in 25 to 45 words
 
-- show the specific thing, action or consequence in that part, not a generic mood
-- picture 1 must stop a scrolling viewer: an extreme scale, a strange situation or a visible contradiction
+Rules:
+- viewers must recognise the topic with the sound off: show the literal thing, action, person or place that the part
+  names. Everyday things look like themselves
+- picture 1 shows the topic of the whole video itself, very large, in a strange situation or visible contradiction
+- every picture has a different subject and setting. The same object, symbol or metaphor may appear in at most two
+  pictures. Do not fall back on DNA strands, glowing brains, globes, gears or clocks
+- show people often: faces with a clear emotion, hands doing something, a body reacting
 - vary the shot size: extreme close-up, wide, top-down, cutaway view, over-the-shoulder
-- when the idea is abstract, use one physical visual metaphor
+- vary the background colour and the time of day from picture to picture
+- only when a part names nothing visible, use one physical metaphor
 - never depict identifiable real people, brands, gore or written text
-- recurring_subject: a short, exact description of one character or object that may appear in several pictures
 
 NARRATION PARTS:
 {numbered}"""
-        for _ in range(2):
-            board = self.ai.generate(prompt, Storyboard, writer=True)
-            if len(board.scenes) >= len(texts):
+        complete, request = None, prompt
+        for _ in range(3):
+            board = self.ai.generate(request, Storyboard, writer=True)
+            board.scenes = board.scenes[:len(texts)]
+            if len(board.scenes) < len(texts):
+                logger.warning("The storyboard has %d of %d scenes; asking again", len(board.scenes), len(texts))
+                continue
+            complete = board
+            overused = overused_subjects(board.scenes)
+            if not overused:
                 return board
-            logger.warning("The storyboard has %d of %d scenes; asking again", len(board.scenes), len(texts))
-        raise AIError("The model did not return a complete storyboard")
+            logger.warning("The storyboard repeats: %s", ", ".join(overused))
+            request = (f"{prompt}\n\nYour previous storyboard showed these again and again: {', '.join(overused)}. "
+                       "Replace most of them with other subjects.")
+        if complete is None:
+            raise AIError("The model did not return a complete storyboard")
+        return complete  # some repetition is better than no pictures
