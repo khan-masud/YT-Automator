@@ -6,7 +6,7 @@ aiohttp==3.14.5
     # via edge-tts
 aiosignal==1.4.0
     # via aiohttp
-annotated-types==0.8.0
+annotated-types==0.9.0
     # via pydantic
 anyio==4.16.0
     # via
@@ -30,7 +30,7 @@ cryptography==51.0.1
     # via google-auth
 distro==1.9.0
     # via google-genai
-edge-tts==7.4.2
+edge-tts==7.4.3
     # via yt-automator (pyproject.toml)
 frozenlist==1.8.0
     # via
@@ -61,13 +61,13 @@ gtts==2.5.4
     # via yt-automator (pyproject.toml)
 h11==0.16.0 ; sys_platform != 'emscripten'
     # via httpcore2
-httpcore2==2.18.2 ; sys_platform != 'emscripten'
+httpcore2==2.18.4 ; sys_platform != 'emscripten'
     # via httpx2
 httplib2==0.32.1
     # via
     #   google-api-python-client
     #   google-auth-httplib2
-httpx2==2.18.2
+httpx2==2.18.4
     # via
     #   yt-automator (pyproject.toml)
     #   google-genai
@@ -112,7 +112,7 @@ pydantic-core==2.50.5
     # via pydantic
 pyparsing==3.3.4
     # via httplib2
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via yt-automator (pyproject.toml)
 requests==2.34.2
     # via
