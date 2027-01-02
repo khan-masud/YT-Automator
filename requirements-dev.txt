@@ -12,7 +12,7 @@ aiosignal==1.4.0
     # via
     #   -c requirements.txt
     #   aiohttp
-annotated-types==0.8.0
+annotated-types==0.9.0
     # via
     #   -c requirements.txt
     #   pydantic
@@ -55,7 +55,7 @@ distro==1.9.0
     # via
     #   -c requirements.txt
     #   google-genai
-edge-tts==7.4.2
+edge-tts==7.4.3
     # via
     #   -c requirements.txt
     #   yt-automator (pyproject.toml)
@@ -105,7 +105,7 @@ h11==0.16.0 ; sys_platform != 'emscripten'
     # via
     #   -c requirements.txt
     #   httpcore2
-httpcore2==2.18.2 ; sys_platform != 'emscripten'
+httpcore2==2.18.4 ; sys_platform != 'emscripten'
     # via
     #   -c requirements.txt
     #   httpx2
@@ -114,7 +114,7 @@ httplib2==0.32.1
     #   -c requirements.txt
     #   google-api-python-client
     #   google-auth-httplib2
-httpx2==2.18.2
+httpx2==2.18.4
     # via
     #   -c requirements.txt
     #   yt-automator (pyproject.toml)
@@ -193,7 +193,7 @@ pyparsing==3.3.4
     #   httplib2
 pytest==9.2.0
     # via yt-automator (pyproject.toml)
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via
     #   -c requirements.txt
     #   yt-automator (pyproject.toml)
